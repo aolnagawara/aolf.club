@@ -29,6 +29,16 @@ describe('Vercel volunteer email', () => {
       message: bridgeMessage(),
       volunteerEmail: 'volunteer@example.com',
       action: 'created',
+      campaignName: 'November Leads',
+      parsed: {
+        name: 'Sandip',
+        mobile: '9988776655',
+        course: 'HP',
+        leadQuality: 'Hot',
+        month: 'Nov',
+        notes: 'Call tomorrow',
+        originalMessage: bridgeMessage().text
+      },
       processedAt: '2026-11-21T10:00:02Z'
     };
     find.mockReset().mockImplementation(async () => receipt);
@@ -59,6 +69,45 @@ describe('Vercel volunteer email', () => {
     expect(markSent).toHaveBeenCalledWith(receipt.id);
   });
 
+  it.each(['created', 'updated'] as const)(
+    'makes a %s lead email ready to copy into WhatsApp',
+    async (action) => {
+      receipt.action = action;
+      await deliverBridgeEmail(receipt.id);
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          subject: `Lead ${action === 'updated' ? 'updated' : 'saved'}: Sandip — November Leads`,
+          text: 'Sandip | 9988776655 | HP | Hot | November Leads\nNotes: Call tomorrow'
+        })
+      );
+    }
+  );
+
+  it('omits empty notes instead of adding a placeholder', async () => {
+    receipt.parsed!.notes = '  ';
+    await deliverBridgeEmail(receipt.id);
+    expect(send.mock.calls[0][0].text).toBe(
+      'Sandip | 9988776655 | HP | Hot | November Leads'
+    );
+  });
+
+  it('keeps each field on one line when source details contain line breaks', async () => {
+    receipt.parsed!.name = 'Sandip\nJain';
+    receipt.parsed!.notes = 'Call tomorrow\nWeekend batch';
+    await deliverBridgeEmail(receipt.id);
+    expect(send.mock.calls[0][0].text).toBe(
+      'Sandip Jain | 9988776655 | HP | Hot | November Leads\nNotes: Call tomorrow Weekend batch'
+    );
+  });
+
+  it('does not expose raw message or technical metadata for a legacy saved receipt missing parsed details', async () => {
+    delete receipt.parsed;
+    await deliverBridgeEmail(receipt.id);
+    expect(send.mock.calls[0][0].text).toBe(
+      'Lead details are unavailable. Please check the saved lead in AOLF Connect.'
+    );
+  });
+
   it('leaves the email pending if Gmail rejects it', async () => {
     send.mockRejectedValue(new Error('SMTP rejected'));
     await expect(deliverBridgeEmail(receipt.id)).rejects.toThrow();
@@ -74,6 +123,7 @@ describe('Vercel volunteer email', () => {
 
   it('sends validation errors by email', async () => {
     receipt.status = 'rejected';
+    delete receipt.parsed;
     receipt.reason = 'No valid mobile number was found.';
     await deliverBridgeEmail(receipt.id);
     expect(send).toHaveBeenCalledWith(

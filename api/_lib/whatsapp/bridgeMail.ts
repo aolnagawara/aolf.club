@@ -27,16 +27,34 @@ export function buildVolunteerEmail(receipt: BridgeReceipt) {
         receipt.reason ||
         'Your WhatsApp LID could not be registered. Please check your AllowedUsers entry.'
     };
-  const saved = receipt.status === 'saved';
   const lead = receipt.parsed;
+  if (receipt.status === 'saved') {
+    if (!lead)
+      return {
+        subject: `AOLF Connect: lead ${receipt.action}`,
+        text: 'Lead details are unavailable. Please check the saved lead in AOLF Connect.'
+      };
+    const singleLine = (value: string) => value.replace(/\s+/gu, ' ').trim();
+    const fields = [
+      lead.name,
+      lead.mobile,
+      lead.course,
+      lead.leadQuality,
+      receipt.campaignName || ''
+    ].map(singleLine);
+    const notes = singleLine(lead.notes || '');
+    return {
+      subject: `Lead ${receipt.action === 'updated' ? 'updated' : 'saved'}: ${fields[0]}${fields[4] ? ` — ${fields[4]}` : ''}`,
+      text: [
+        fields.filter(Boolean).join(' | '),
+        ...(notes ? [`Notes: ${notes}`] : [])
+      ].join('\n')
+    };
+  }
   return {
-    subject: saved
-      ? `AOLF Connect: lead ${receipt.action}`
-      : 'AOLF Connect: lead could not be saved',
+    subject: 'AOLF Connect: lead could not be saved',
     text: [
-      saved
-        ? `Your WhatsApp lead was ${receipt.action} successfully.`
-        : 'Your WhatsApp lead was not saved.',
+      'Your WhatsApp lead was not saved.',
       '',
       ...(lead
         ? [
