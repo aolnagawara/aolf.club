@@ -145,6 +145,103 @@ describe('durable receive-only Baileys worker', () => {
     expect(await queue.pending()).toHaveLength(0);
   });
 
+  it.each(['pending', 'error'] as const)(
+    'stops email after three total %s attempts, including across restarts',
+    async (failure) => {
+      actions.email =
+        failure === 'pending'
+          ? vi.fn().mockResolvedValue('pending')
+          : vi.fn().mockRejectedValue(new Error('Email unavailable'));
+      await queue.enqueue(message);
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        await new QueueProcessor(new MessageQueue(directory), actions).drain();
+        expect(actions.email).toHaveBeenCalledTimes(attempt);
+        vi.setSystemTime(Date.now() + 31_000);
+      }
+      await new QueueProcessor(new MessageQueue(directory), actions).drain();
+      expect(actions.email).toHaveBeenCalledTimes(3);
+      expect(actions.ingest).toHaveBeenCalledTimes(1);
+      expect(actions.read).toHaveBeenCalledTimes(1);
+      expect(actions.log).toHaveBeenCalledWith(
+        'email_retry_limit_reached',
+        acknowledgement.receiptId
+      );
+      expect(await queue.pending()).toHaveLength(0);
+      const marker = await readFile(
+        resolve(directory, `${acknowledgement.receiptId}.json`),
+        'utf8'
+      );
+      expect(JSON.parse(marker)).toMatchObject({
+        done: true,
+        emailFailed: true,
+        emailAttempts: 3
+      });
+      expect(marker).not.toContain(message.text);
+      expect(await queue.enqueue(message)).toBe(false);
+    }
+  );
+
+  it('accepts successful email delivery on the third attempt', async () => {
+    actions.email = vi
+      .fn()
+      .mockResolvedValueOnce('pending')
+      .mockRejectedValueOnce(new Error('Temporary error'))
+      .mockResolvedValue('sent');
+    await queue.enqueue(message);
+    const processor = new QueueProcessor(queue, actions);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await processor.drain();
+      vi.setSystemTime(Date.now() + 31_000);
+    }
+    expect(actions.email).toHaveBeenCalledTimes(3);
+    expect(actions.log).not.toHaveBeenCalledWith(
+      'email_retry_limit_reached',
+      acknowledgement.receiptId
+    );
+    expect(await queue.pending()).toHaveLength(0);
+    const marker = JSON.parse(
+      await readFile(
+        resolve(directory, `${acknowledgement.receiptId}.json`),
+        'utf8'
+      )
+    );
+    expect(marker.emailFailed).toBeUndefined();
+  });
+
+  it('stops legacy exhausted emails immediately but still retries their read receipt', async () => {
+    await queue.enqueue(message);
+    const job = (await queue.pending())[0];
+    job.receipt = acknowledgement;
+    job.attempts.email = 8;
+    job.next.email = Date.now() + 30 * 60_000;
+    await queue.save(job);
+    actions.canRead = () => false;
+    await new QueueProcessor(queue, actions).drain();
+    expect(actions.email).not.toHaveBeenCalled();
+    expect((await queue.pending())[0].emailFailed).toBe(true);
+    actions.canRead = () => true;
+    await new QueueProcessor(new MessageQueue(directory), actions).drain();
+    expect(actions.read).toHaveBeenCalledTimes(1);
+    expect(actions.email).not.toHaveBeenCalled();
+    expect(actions.ingest).not.toHaveBeenCalled();
+    expect(actions.log).toHaveBeenCalledTimes(2); // limit reached, then read receipt
+    expect(await queue.pending()).toHaveLength(0);
+  });
+
+  it('persists an email attempt before making its HTTP request', async () => {
+    let observed: { attempts: number; next: number } | undefined;
+    actions.email = vi.fn(async () => {
+      const job = (await new MessageQueue(directory).pending())[0];
+      observed = { attempts: job.attempts.email, next: job.next.email };
+      return 'sent' as const;
+    });
+    await queue.enqueue(message);
+    await new QueueProcessor(queue, actions).drain();
+    expect(actions.email).toHaveBeenCalledTimes(1);
+    expect(observed?.attempts).toBe(1);
+    expect(observed?.next).toBeGreaterThan(Date.now());
+  });
+
   it('submits an unresolved LID so Vercel can match its stored LID or sender name', async () => {
     const lidMessage = bridgeMessage({
       chatJid: '123456789@lid',

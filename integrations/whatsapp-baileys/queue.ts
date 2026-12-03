@@ -22,6 +22,7 @@ export type PendingMessage = {
   submitted?: boolean;
   read: boolean;
   emailDone: boolean;
+  emailFailed?: boolean;
   attempts: { ingest: number; read: number; email: number };
   next: { ingest: number; read: number; email: number };
 };
@@ -154,6 +155,9 @@ export class MessageQueue {
     await this.write(this.path(job.id), {
       id: job.id,
       done: true,
+      ...(job.emailFailed
+        ? { emailFailed: true, emailAttempts: job.attempts.email }
+        : {}),
       completedAt: new Date().toISOString()
     });
   }

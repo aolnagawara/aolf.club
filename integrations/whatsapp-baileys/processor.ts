@@ -7,6 +7,8 @@ import {
 import { MessageQueue, type PendingMessage } from './queue.js';
 import { parseLidRegistration } from '../../shared/whatsapp/whatsappRegistration.js';
 
+const MAX_EMAIL_ATTEMPTS = 3;
+
 export type ReceiverActions = {
   ingest: (message: BridgeMessage) => Promise<BridgeIngestResponse>;
   email: (receiptId: string) => Promise<BridgeEmailStatus>;
@@ -42,13 +44,19 @@ export class QueueProcessor {
 
   private async retry(
     job: PendingMessage,
-    stage: 'ingest' | 'email' | 'read',
+    stage: 'ingest' | 'read',
     now: number
   ) {
     job.attempts[stage]++;
     job.next[stage] = now + backoff(job.attempts[stage]);
     await this.queue.save(job);
     this.actions.log(`${stage}_retry_pending`, job.id);
+  }
+
+  private async stopEmailRetries(job: PendingMessage) {
+    job.emailFailed = true;
+    await this.queue.save(job);
+    this.actions.log('email_retry_limit_reached', job.id);
   }
 
   private async process(job: PendingMessage, now: number) {
@@ -119,17 +127,28 @@ export class QueueProcessor {
         await this.retry(job, 'read', Date.now());
       }
     }
-    if (!job.emailDone && job.next.email <= now) {
-      try {
-        const status = await this.actions.email(job.receipt.receiptId);
-        if (status === 'pending') throw new Error('Email pending.');
-        job.emailDone = true;
+    if (!job.emailDone && !job.emailFailed) {
+      // Also stop old queued jobs that already exceeded the new limit.
+      if (job.attempts.email >= MAX_EMAIL_ATTEMPTS) {
+        await this.stopEmailRetries(job);
+      } else if (job.next.email <= now) {
+        // Persist the attempt before HTTP so restarts cannot reset the budget.
+        job.attempts.email++;
+        job.next.email = now + backoff(job.attempts.email);
         await this.queue.save(job);
-      } catch {
-        await this.retry(job, 'email', Date.now());
+        try {
+          const status = await this.actions.email(job.receipt.receiptId);
+          if (status === 'pending') throw new Error('Email pending.');
+          job.emailDone = true;
+          await this.queue.save(job);
+        } catch {
+          if (job.attempts.email >= MAX_EMAIL_ATTEMPTS)
+            await this.stopEmailRetries(job);
+          else this.actions.log('email_retry_pending', job.id);
+        }
       }
     }
-    if (job.emailDone && (!requiresRead || job.read))
+    if ((job.emailDone || job.emailFailed) && (!requiresRead || job.read))
       await this.queue.complete(job);
   }
 }
