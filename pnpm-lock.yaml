@@ -22,6 +22,9 @@ importers:
       nanoid:
         specifier: ^6.0.1
         version: 6.0.1
+      nodemailer:
+        specifier: 10.6.1
+        version: 10.6.1
       zod:
         specifier: ^4.4.3
         version: 4.4.3
@@ -32,6 +35,9 @@ importers:
       '@types/node':
         specifier: ^26.1.1
         version: 26.1.1
+      '@types/nodemailer':
+        specifier: 8.0.2
+        version: 8.0.2
       '@typescript-eslint/eslint-plugin':
         specifier: ^8.65.0
         version: 8.65.0(@typescript-eslint/parser@8.65.0(eslint@10.8.0(jiti@1.21.7))(typescript@5.9.3))(eslint@10.8.0(jiti@1.21.7))(typescript@5.9.3)
@@ -434,6 +440,12 @@ packages:
     resolution:
       {
         integrity: sha512-nxAkRSVkN1Y0JC1W8ky/fTfkGsMmcrRsbx+3XoZE+rMOX71kLYTV7fLXpqud1GpbpP5TuffXFqfX7fH2GgZREw==
+      }
+
+  '@types/nodemailer@8.0.2':
+    resolution:
+      {
+        integrity: sha512-c7M5ox8p0nEOfbJ2E9Qcmt8/QCu/VzsiAhzBiZbvky2PhKZDHpKB3sQHBM5MEZNkCfBOaS6S9//AGPRTNB7IaA==
       }
 
   '@typescript-eslint/eslint-plugin@8.65.0':
@@ -1497,6 +1509,13 @@ packages:
       }
     engines: { node: '>=18' }
 
+  nodemailer@10.6.1:
+    resolution:
+      {
+        integrity: sha512-d7kfFfS/tR4Aca+SBvRaQ+MXKNv7d2JiRe5TxaRcFT/kYMh4GGPnW9aKksTIEvyEbA7d/7HYWE4YPDEHxzJj/g==
+      }
+    engines: { node: '>=20.0.0' }
+
   normalize-path@3.0.0:
     resolution:
       {
@@ -2269,6 +2288,10 @@ snapshots:
     dependencies:
       undici-types: 8.3.0
 
+  '@types/nodemailer@8.0.2':
+    dependencies:
+      '@types/node': 26.1.1
+
   '@typescript-eslint/eslint-plugin@8.65.0(@typescript-eslint/parser@8.65.0(eslint@10.8.0(jiti@1.21.7))(typescript@5.9.3))(eslint@10.8.0(jiti@1.21.7))(typescript@5.9.3)':
     dependencies:
       '@eslint-community/regexpp': 4.12.2
@@ -2884,6 +2907,8 @@ snapshots:
       formdata-polyfill: 4.0.10
 
   node-releases@2.0.51: {}
+
+  nodemailer@10.6.1: {}
 
   normalize-path@3.0.0: {}
 

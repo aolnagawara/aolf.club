@@ -1,0 +1,17 @@
+[Unit]
+Description=AOLF receive-only WhatsApp lead receiver
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/saurabh/DevEnv/aolf.club
+ExecStart=/absolute/path/to/node --import ./integrations/whatsapp-baileys/node_modules/tsx/dist/loader.mjs integrations/whatsapp-baileys/index.ts
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=30
+UMask=0077
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=default.target

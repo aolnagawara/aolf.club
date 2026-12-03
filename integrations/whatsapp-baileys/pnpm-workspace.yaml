@@ -1,0 +1,6 @@
+allowBuilds:
+  esbuild: true
+  baileys: true
+  protobufjs: true
+minimumReleaseAgeExclude:
+  - baileys@7.0.0

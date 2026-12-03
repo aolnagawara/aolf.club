@@ -19,12 +19,6 @@ const ServerEnvSchema = z.object({
   GOOGLE_SHEETS_LAYOUT_JSON: z.string().optional(),
   GOOGLE_SERVICE_ACCOUNT_EMAIL: z.string().email().optional(),
   GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: z.string().min(1).optional(),
-  META_VERIFY_TOKEN: z.string().min(1).optional(),
-  META_ACCESS_TOKEN: z.string().min(1).optional(),
-  META_PHONE_NUMBER_ID: z.string().min(1).optional(),
-  META_APP_SECRET: z.string().min(1).optional(),
-  META_API_VERSION: z.string().min(1).default('v21.0'),
-  WHATSAPP_PENDING_TTL_SECONDS: z.coerce.number().int().positive().default(300),
   SESSION_SECRET: z.string().min(32),
   SESSION_COOKIE_NAME: z.string().min(1).default('aolf_session'),
   APP_DATA_MODE: z.enum(['mock', 'sheets']).default('mock')
@@ -52,12 +46,6 @@ export function getServerEnv() {
     GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: optionalEnv(
       'GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY'
     ),
-    META_VERIFY_TOKEN: optionalEnv('META_VERIFY_TOKEN'),
-    META_ACCESS_TOKEN: optionalEnv('META_ACCESS_TOKEN'),
-    META_PHONE_NUMBER_ID: optionalEnv('META_PHONE_NUMBER_ID'),
-    META_APP_SECRET: optionalEnv('META_APP_SECRET'),
-    META_API_VERSION: optionalEnv('META_API_VERSION'),
-    WHATSAPP_PENDING_TTL_SECONDS: optionalEnv('WHATSAPP_PENDING_TTL_SECONDS'),
     SESSION_SECRET: process.env.SESSION_SECRET,
     SESSION_COOKIE_NAME: optionalEnv('SESSION_COOKIE_NAME'),
     APP_DATA_MODE: optionalEnv('APP_DATA_MODE')
@@ -105,45 +93,26 @@ export function getSheetsEnv() {
   };
 }
 
-export function getWhatsAppVerifyEnv() {
-  const VerifyEnvSchema = z.object({
-    META_VERIFY_TOKEN: z.string().min(1)
-  });
-
-  return VerifyEnvSchema.parse({
-    META_VERIFY_TOKEN: optionalEnv('META_VERIFY_TOKEN')
-  });
+export function getWhatsAppBridgeEnv() {
+  return z
+    .object({
+      WHATSAPP_BRIDGE_SECRET: z.string().min(32),
+      APP_DATA_MODE: z.literal('sheets')
+    })
+    .parse({
+      WHATSAPP_BRIDGE_SECRET: optionalEnv('WHATSAPP_BRIDGE_SECRET'),
+      APP_DATA_MODE: optionalEnv('APP_DATA_MODE')
+    });
 }
 
-export function getWhatsAppSignatureEnv() {
-  const SignatureEnvSchema = z.object({
-    META_APP_SECRET: z.string().min(1)
-  });
-
-  return SignatureEnvSchema.parse({
-    META_APP_SECRET: optionalEnv('META_APP_SECRET')
-  });
-}
-
-export function getWhatsAppMessagingEnv() {
-  const MessagingEnvSchema = z.object({
-    META_ACCESS_TOKEN: z.string().min(1),
-    META_PHONE_NUMBER_ID: z.string().min(1),
-    META_API_VERSION: z.string().min(1)
-  });
-
-  return MessagingEnvSchema.parse({
-    META_ACCESS_TOKEN: optionalEnv('META_ACCESS_TOKEN'),
-    META_PHONE_NUMBER_ID: optionalEnv('META_PHONE_NUMBER_ID'),
-    META_API_VERSION: optionalEnv('META_API_VERSION') || 'v21.0'
-  });
-}
-
-export function getWhatsAppPendingEnv() {
-  const ttlRaw = optionalEnv('WHATSAPP_PENDING_TTL_SECONDS');
-  const ttl = Number(ttlRaw || 300);
-
-  return {
-    WHATSAPP_PENDING_TTL_SECONDS: Number.isInteger(ttl) && ttl > 0 ? ttl : 300
-  };
+export function getVolunteerMailEnv() {
+  return z
+    .object({
+      GMAIL_USER: z.email().default('aolnagawara@gmail.com'),
+      GMAIL_APP_PASSWORD: z.string().min(16)
+    })
+    .parse({
+      GMAIL_USER: optionalEnv('GMAIL_USER'),
+      GMAIL_APP_PASSWORD: optionalEnv('GMAIL_APP_PASSWORD')?.replace(/\s/g, '')
+    });
 }

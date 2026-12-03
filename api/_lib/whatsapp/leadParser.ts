@@ -324,6 +324,18 @@ function cleanName(value: string): string {
   );
 }
 
+export function findLeadMobiles(rawMessage: string): string[] {
+  let tokens = toTokens(String(rawMessage || ''));
+  const mobiles = new Set<string>();
+  while (tokens.length) {
+    const match = findMobile(tokens);
+    if (!match.span) break;
+    mobiles.add(match.mobile);
+    tokens = tokens.slice(match.span.end + 1);
+  }
+  return [...mobiles];
+}
+
 export function parseLeadMessage(
   rawMessage: string,
   catalog: LeadParserCatalog

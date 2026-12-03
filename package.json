@@ -17,7 +17,14 @@
     "lint": "eslint .",
     "format": "prettier --check .",
     "format:write": "prettier --write .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "typecheck:whatsapp": "pnpm --dir integrations/whatsapp-baileys typecheck",
+    "whatsapp:install": "pnpm --dir integrations/whatsapp-baileys install --frozen-lockfile",
+    "whatsapp:check": "pnpm --dir integrations/whatsapp-baileys check",
+    "whatsapp:start": "pnpm --dir integrations/whatsapp-baileys start",
+    "whatsapp:standalone": "pnpm --dir integrations/whatsapp-baileys standalone",
+    "test:whatsapp": "pnpm --dir integrations/whatsapp-baileys test",
+    "test:meta": "vitest run --config integrations/whatsapp-meta/vitest.config.ts"
   },
   "keywords": [],
   "author": "",
@@ -29,7 +36,8 @@
     "jose": "^6.2.4",
     "lucide": "^1.27.0",
     "nanoid": "^6.0.1",
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "nodemailer": "10.6.1"
   },
   "devDependencies": {
     "@types/alpinejs": "^3.13.11",
@@ -45,6 +53,7 @@
     "typescript": "^5.9.2",
     "vite": "^8.1.5",
     "vitest": "^4.1.10",
-    "xlsx": "^0.18.5"
+    "xlsx": "^0.18.5",
+    "@types/nodemailer": "8.0.2"
   }
 }

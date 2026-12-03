@@ -24,10 +24,9 @@ const requiredSheets = [
 ];
 
 const requiredWhatsApp = [
-  'META_VERIFY_TOKEN',
-  'META_ACCESS_TOKEN',
-  'META_PHONE_NUMBER_ID',
-  'META_APP_SECRET'
+  'WHATSAPP_BRIDGE_SECRET',
+  'GMAIL_USER',
+  'GMAIL_APP_PASSWORD'
 ];
 
 const missing = [];
@@ -67,6 +66,7 @@ if (
 const diagnostics = {
   appMode: env.VITE_APP_MODE || '(unset)',
   dataMode: env.APP_DATA_MODE || '(unset)',
+  whatsappIntegration: 'baileys',
   hasAccessSpreadsheetId: !!(
     env.GOOGLE_SHEETS_ACCESS_SPREADSHEET_ID || ''
   ).trim(),

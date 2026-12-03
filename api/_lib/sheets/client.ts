@@ -508,3 +508,29 @@ export async function deleteSheetRow(
     operation
   );
 }
+
+export async function readSheetProperties(target: SpreadsheetTarget) {
+  const result = await callSheetsApi<{
+    sheets?: Array<{ properties: { sheetId: number; title: string } }>;
+  }>(
+    target,
+    'spreadsheets.get',
+    'https://sheets.googleapis.com/v4/spreadsheets/' +
+      getSpreadsheetId(target) +
+      '?fields=sheets.properties(sheetId,title)',
+    { method: 'GET' }
+  );
+  return (result.sheets || []).map((sheet) => sheet.properties);
+}
+
+export async function batchUpdateSpreadsheet(
+  target: SpreadsheetTarget,
+  requests: readonly unknown[]
+): Promise<void> {
+  await callSheetsApi(
+    target,
+    'spreadsheets.batchUpdate',
+    buildSpreadsheetBatchUpdateUrl(target),
+    { method: 'POST', data: { requests } }
+  );
+}

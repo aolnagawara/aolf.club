@@ -54,7 +54,7 @@ export const SHEET_HEADERS = Object.freeze({
   courseTemplates: Object.freeze(['courseType', 'template']),
   shortUrls: Object.freeze(['slug', 'destinationUrl', 'isActive']),
   config: Object.freeze(['key', 'value']),
-  allowedUsers: Object.freeze(['email', 'name', 'mobile'])
+  allowedUsers: Object.freeze(['email', 'name', 'mobile', 'lid'])
 });
 
 export const REQUIRED_CONFIG_KEYS = Object.freeze([

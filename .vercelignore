@@ -1,0 +1,5 @@
+# Only the Baileys REST bridge is deployed. Worker, dormant Meta code and sessions stay local.
+integrations/
+.whatsapp-baileys/
+.whatsapp-baileys.lock/
+tests/

@@ -1,9 +1,12 @@
 import type { Campaign } from '../../../shared/contracts/appContracts.js';
 import {
+  findAllowedVolunteer,
+  type VolunteerIdentity
+} from './volunteerIdentity.js';
+import {
   DEFAULT_PROGRAMS,
   getDefaultQualityOptionsForCampaignType
 } from '../../../src/config/campaignDefaults.js';
-import { buildLeadShareMessage } from '../../../shared/leadShare.js';
 import { ensureCreatedAtColumn } from '../leads/createdAt.js';
 import { nanoid } from 'nanoid';
 import {
@@ -27,23 +30,12 @@ import {
   rowsToTable
 } from '../sheets/table.js';
 import {
-  getPendingLead,
-  removePendingLead,
-  schedulePendingLeadTimeout,
-  type PendingLeadConfirmation,
-  upsertPendingLead
-} from './pendingStore.js';
-import {
   parseLeadMessage,
+  findLeadMobiles,
   type LeadParserCatalog,
   type ParsedLeadMessage,
   type ParserTerm
 } from './leadParser.js';
-import {
-  createConfirmationToken,
-  parseConfirmationButtonId,
-  readConfirmationToken
-} from './confirmationToken.js';
 
 const DEFAULT_MONTH_TERMS = [
   ['Jan', ['January']],
@@ -121,11 +113,11 @@ function toShortMonth(monthValue: string): string {
   return match ? match[0] : '';
 }
 
-function getCurrentShortMonth(): string {
+function getCurrentShortMonth(date = new Date()): string {
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',
     timeZone: 'Asia/Kolkata'
-  }).format(new Date());
+  }).format(date);
 }
 
 function buildTermsFromList(values: string[]): ParserTerm[] {
@@ -330,10 +322,21 @@ type UpsertResult = {
   action: 'created' | 'updated';
 };
 
+export type LeadSheetMutation = {
+  updates: Array<{ range: string; values: string[][] }>;
+  appendRow?: string[];
+};
+
+type LeadCommit = (
+  mutation: LeadSheetMutation,
+  result: UpsertResult & { campaignId: string; notes: string }
+) => Promise<void>;
+
 export async function upsertLeadByMobileAndCampaign(
   volunteerEmail: string,
   parsed: ParsedLeadMessage,
-  campaign: Campaign
+  campaign: Campaign,
+  commit?: LeadCommit
 ): Promise<UpsertResult> {
   const layout = getSheetLayout();
   const tabName = getTabName(layout.leadsRange);
@@ -386,13 +389,24 @@ export async function upsertLeadByMobileAndCampaign(
       const cell = `${tabName}!${columnLabel(headerIndex + 1)}${targetRowNumber}`;
       return [{ range: cell, values: [[value]] }];
     });
-    await updateSheetValuesBatch('data', updates);
+    if (commit)
+      await commit(
+        { updates },
+        {
+          action: 'updated',
+          campaignId: row[headers[campaignIdIndex]] || '',
+          notes: merged.notes
+        }
+      );
+    else await updateSheetValuesBatch('data', updates);
     return { action: 'updated' };
   }
 
-  await ensureCreatedAtColumn(headers, layout.leadsRange, (updates) =>
-    updateSheetValuesBatch('data', updates)
-  );
+  const headerUpdates: LeadSheetMutation['updates'] = [];
+  await ensureCreatedAtColumn(headers, layout.leadsRange, async (updates) => {
+    if (commit) headerUpdates.push(...updates);
+    else await updateSheetValuesBatch('data', updates);
+  });
   const rowRecord: Record<string, string> = {
     createdAt: now,
     id: nanoid(),
@@ -410,32 +424,98 @@ export async function upsertLeadByMobileAndCampaign(
   };
   rowRecord[mobileHeader] = parsed.mobile;
 
-  await appendSheetRow(
-    'data',
-    `${tabName}!A:${columnLabel(headers.length)}`,
-    headers.map((header) => rowRecord[header] ?? '')
-  );
+  const appendRow = headers.map((header) => rowRecord[header] ?? '');
+  if (commit)
+    await commit(
+      { updates: headerUpdates, appendRow },
+      {
+        action: 'created',
+        campaignId: campaign.id,
+        notes: rowRecord.notes
+      }
+    );
+  else
+    await appendSheetRow(
+      'data',
+      `${tabName}!A:${columnLabel(headers.length)}`,
+      appendRow
+    );
   return { action: 'created' };
 }
 
-async function savePendingLead(
-  pending: PendingLeadConfirmation
-): Promise<UpsertResult | { error: string }> {
-  const campaigns = await loadCampaigns();
-  const monthForCampaign = pending.parsed.month || getCurrentShortMonth();
-  const resolved = resolveLeadCampaign(campaigns, monthForCampaign);
-  if (resolved.status !== 'matched') {
-    return { error: campaignMonthErrorMessage(resolved) };
-  }
+export type AutomaticLeadPreparation =
+  | { status: 'ignored'; reason: string }
+  | { status: 'rejected'; volunteerEmail: string; reason: string }
+  | {
+      status: 'ready';
+      volunteerEmail: string;
+      parsed: ParsedLeadMessage;
+      campaign: Campaign;
+    };
 
-  return upsertLeadByMobileAndCampaign(
-    pending.volunteerEmail,
-    {
-      ...pending.parsed,
-      month: monthForCampaign
-    },
-    resolved.campaign
-  );
+/** Receive-only path: no pending confirmation, token, timer, or WhatsApp reply. */
+export async function prepareAutomaticLead(
+  volunteerPhone: string,
+  text: string,
+  messageDate: Date,
+  identity?: Omit<VolunteerIdentity, 'phone'>
+): Promise<AutomaticLeadPreparation> {
+  const match = identity
+    ? await findAllowedVolunteer({ ...identity, phone: volunteerPhone })
+    : undefined;
+  const volunteer =
+    match?.status === 'matched'
+      ? match.volunteer
+      : match
+        ? null
+        : await findVolunteerByPhone(volunteerPhone);
+  if (!volunteer)
+    return {
+      status: 'ignored',
+      reason:
+        match?.status === 'unmatched'
+          ? match.reason
+          : 'Sender is not in AllowedUsers.'
+    };
+  const reject = (reason: string): AutomaticLeadPreparation => ({
+    status: 'rejected',
+    volunteerEmail: volunteer.email,
+    reason
+  });
+  if (text.length > 12000)
+    return reject(
+      'This message is too long. Please send one lead in a message under 12,000 characters.'
+    );
+  if (findLeadMobiles(text).length > 1)
+    return reject(
+      'More than one lead mobile number was found. Please send one lead per message.'
+    );
+  const catalog = await loadParserCatalog();
+  let parsed: ParsedLeadMessage;
+  try {
+    parsed = parseAndValidateLead(text, catalog);
+  } catch (error) {
+    return reject(
+      error instanceof Error && error.message === 'MISSING_NAME'
+        ? 'No lead name was found. Use: Name 9876543210 HP Hot Nov'
+        : 'No valid Indian mobile number was found. Use: Name 9876543210 HP Hot Nov'
+    );
+  }
+  parsed = {
+    ...parsed,
+    course: parsed.course || DEFAULT_LEAD_PROGRAM,
+    leadQuality: parsed.leadQuality || DEFAULT_LEAD_QUALITY,
+    month: parsed.month || getCurrentShortMonth(messageDate)
+  };
+  const resolved = resolveLeadCampaign(await loadCampaigns(), parsed.month);
+  if (resolved.status !== 'matched')
+    return reject(campaignMonthErrorMessage(resolved));
+  return {
+    status: 'ready',
+    volunteerEmail: volunteer.email,
+    parsed,
+    campaign: resolved.campaign
+  };
 }
 
 function parseAndValidateLead(
@@ -451,185 +531,4 @@ function parseAndValidateLead(
   }
 
   return parsed;
-}
-
-export function buildEditableLeadMessage(parsed: ParsedLeadMessage): string {
-  return [
-    parsed.name,
-    parsed.mobile,
-    parsed.course,
-    parsed.leadQuality,
-    parsed.month,
-    parsed.notes
-  ]
-    .map((value) => normalizeSpaces(value))
-    .filter(Boolean)
-    .join(' ');
-}
-
-export function buildShareableLeadMessage(parsed: ParsedLeadMessage): string {
-  return buildLeadShareMessage(parsed);
-}
-
-export async function handleIncomingText(
-  volunteerPhone: string,
-  text: string,
-  messageId = ''
-): Promise<{
-  action: 'ignore' | 'show_confirmation' | 'send_text';
-  parsed?: ParsedLeadMessage;
-  message?: string;
-  confirmationToken?: string;
-}> {
-  const volunteer = await findVolunteerByPhone(volunteerPhone);
-  if (!volunteer) {
-    return {
-      action: 'send_text',
-      message:
-        'Thank you for reaching out! 🙏 For more details about Art of Living programs and activities, please contact us at 88845 60660.'
-    };
-  }
-
-  const pending = await getPendingLead(volunteerPhone);
-  if (pending) {
-    if (messageId && pending.sourceMessageId === messageId) {
-      const confirmationToken = createConfirmationToken(pending);
-      if (!confirmationToken) {
-        await removePendingLead(volunteerPhone, pending.id);
-        return {
-          action: 'send_text',
-          message:
-            'The notes are too long to confirm in WhatsApp. Please resend with shorter notes.'
-        };
-      }
-      return {
-        action: 'show_confirmation',
-        parsed: pending.parsed,
-        confirmationToken
-      };
-    }
-    return {
-      action: 'send_text',
-      message: 'Please choose Confirm & Save or Edit for the previous lead.'
-    };
-  }
-
-  const catalog = await loadParserCatalog();
-  let parsed: ParsedLeadMessage;
-  try {
-    parsed = parseAndValidateLead(text, catalog);
-    parsed = {
-      ...parsed,
-      course: parsed.course || DEFAULT_LEAD_PROGRAM,
-      leadQuality: parsed.leadQuality || DEFAULT_LEAD_QUALITY,
-      month: parsed.month || getCurrentShortMonth()
-    };
-  } catch (error) {
-    const messageCode =
-      error instanceof Error ? error.message : 'INVALID_MESSAGE';
-
-    if (messageCode === 'MISSING_MOBILE') {
-      return {
-        action: 'send_text',
-        message:
-          "I couldn't find a valid mobile number. Please resend with mobile."
-      };
-    }
-
-    if (messageCode === 'MISSING_NAME') {
-      return {
-        action: 'send_text',
-        message:
-          "I couldn't find the name near mobile number. Please resend in format: <name> 9876543210 HP Hot Aug"
-      };
-    }
-
-    return {
-      action: 'send_text',
-      message: 'Unable to parse this lead. Please resend in a simple format.'
-    };
-  }
-
-  const createdPending = await upsertPendingLead(
-    volunteerPhone,
-    volunteer.email,
-    parsed,
-    messageId
-  );
-  const confirmationToken = createConfirmationToken(createdPending);
-  if (!confirmationToken) {
-    await removePendingLead(volunteerPhone, createdPending.id);
-    return {
-      action: 'send_text',
-      message:
-        'The notes are too long to confirm in WhatsApp. Please resend with shorter notes.'
-    };
-  }
-  schedulePendingLeadTimeout(createdPending);
-
-  return {
-    action: 'show_confirmation',
-    parsed,
-    confirmationToken
-  };
-}
-
-export async function handleButtonReply(
-  volunteerPhone: string,
-  buttonId: string
-): Promise<{
-  action: 'ignore' | 'send_text';
-  message?: string;
-  messages?: string[];
-}> {
-  const parsedButton = parseConfirmationButtonId(buttonId);
-  const action = parsedButton?.action || buttonId;
-  const pending =
-    (await getPendingLead(volunteerPhone)) ||
-    (parsedButton?.token
-      ? readConfirmationToken(parsedButton.token, volunteerPhone)
-      : null);
-  if (!pending) {
-    return {
-      action: 'send_text',
-      message:
-        'No pending lead confirmation found. Please send lead details again.'
-    };
-  }
-
-  if (action === 'edit_lead') {
-    await removePendingLead(volunteerPhone, pending.id);
-    return {
-      action: 'send_text',
-      messages: [
-        'Copy the next message, correct any details, and send it back.',
-        buildEditableLeadMessage(pending.parsed) || pending.originalMessage
-      ]
-    };
-  }
-
-  if (action !== 'confirm_save') {
-    return { action: 'ignore' };
-  }
-
-  const saved = await savePendingLead(pending);
-  if ('error' in saved) {
-    return {
-      action: 'send_text',
-      message: saved.error
-    };
-  }
-  await removePendingLead(volunteerPhone, pending.id);
-
-  if (saved.action === 'updated') {
-    return {
-      action: 'send_text',
-      message: 'ℹ️ Lead already existed. Existing lead has been updated.'
-    };
-  }
-
-  return {
-    action: 'send_text',
-    message: buildShareableLeadMessage(pending.parsed)
-  };
 }

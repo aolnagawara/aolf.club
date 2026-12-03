@@ -2,6 +2,8 @@
 
 This README is only for setting up a **new AOLF Connect installation on Vercel**.
 
+**Active WhatsApp integration: Baileys.** The receive-only Linux worker forwards messages to an authenticated Vercel bridge. Valid leads save automatically; only then does the worker send a blue tick. Confirmations and validation errors go by email. [Linux setup and Vercel configuration](integrations/whatsapp-baileys/SETUP.md). [Meta is dormant](integrations/whatsapp-meta/README.md), excluded from production functions and CLI uploads, and cannot be activated by environment variables.
+
 AOLF Connect uses:
 
 - **GitHub** for the application source code
@@ -9,7 +11,7 @@ AOLF Connect uses:
 - **Vercel Blob** for course activity images
 - **Google OAuth** for volunteer sign-in
 - **Google Sheets** for application data
-- **Meta WhatsApp Cloud API** for WhatsApp lead capture
+- **Baileys on Linux** for WhatsApp reception, with Vercel saving leads and sending Gmail confirmations
 
 ---
 
@@ -20,17 +22,17 @@ Before starting, prepare the following accounts:
 - GitHub account
 - Vercel account
 - Google account
-- Meta/Facebook account
+- A Linux machine with Node.js 22.12+ for the Baileys receiver
+- A WhatsApp phone account with Linked Devices available
 
 ### Recommended ownership
 
 For an organization or community installation, it is best to use:
 
 - a **dedicated organization email address**
-- a **dedicated Meta/Facebook Business setup**
 - a **dedicated WhatsApp phone number**
 
-Avoid making the installation depend permanently on one volunteer's personal email, Facebook account, or personal WhatsApp number.
+Use organization-controlled email and WhatsApp accounts so another administrator can take over later.
 
 ### Dedicated WhatsApp number
 
@@ -40,9 +42,7 @@ Do not use a volunteer's normal personal WhatsApp number.
 
 The dedicated number should remain under the control of the organization so that the setup can be handed over later if administrators or volunteers change.
 
-Meta's onboarding and verification requirements can change. Follow the requirements shown in your Meta dashboard for the number and account you are connecting.
-
-You do not need to complete extra optional verification simply because this guide mentions WhatsApp. If Meta specifically marks a verification step as required for your account, number, messaging limit, region, or production feature, complete that step.
+The receiving number must work in the WhatsApp phone app and support Linked Devices. The worker does not change Meta registrations or release a number locked in an API account.
 
 ---
 
@@ -55,7 +55,7 @@ flowchart TD
     V[Vercel<br/>AOLF Connect Website + API]
     G[Google OAuth<br/>Volunteer Sign-in]
     S[Google Sheets<br/>Campaigns / Leads / Members / Activities / CourseTemplates / ShortUrls / Config / AllowedUsers]
-    M[Meta WhatsApp Cloud API]
+    M[Linux Baileys worker]
 
     U -->|Open website / Seva workspace| V
     V -->|Sign in| G
@@ -63,15 +63,16 @@ flowchart TD
     V <-->|Read / update data| S
 
     W -->|Send lead message| M
-    M -->|Webhook| V
-    V -->|Confirmation / reply| M
-    M -->|WhatsApp message| W
-    V -->|Save confirmed lead| S
+    M -->|Signed REST request| V
+    V -->|Save lead and processing receipt| S
+    V -->|Saved acknowledgement| M
+    M -->|Blue tick after save| W
+    V -->|Gmail confirmation| W
 ```
 
 In simple terms:
 
-**Vercel runs the app, Google signs volunteers in, Google Sheets stores the data, and Meta connects the dedicated WhatsApp number to AOLF Connect.**
+**Vercel runs the website, lead bridge, and email delivery. The persistent WhatsApp connection runs on Linux. Google Sheets stores leads, volunteer LIDs, and processing receipts.**
 
 ---
 
@@ -323,52 +324,13 @@ Keep the following information accurate:
 
 ---
 
-## 8. Create the Meta / WhatsApp setup
+## 8. Prepare the Baileys receiver
 
-Use the **dedicated WhatsApp number** prepared earlier.
+Use a receiving number that works in the WhatsApp phone app. The worker runs on your local Linux machine; Vercel runs only the authenticated REST bridge, Google Sheets writes, and Gmail delivery.
 
-It is also best to use a dedicated organization-owned Meta/Facebook Business setup.
+Follow [the complete Baileys setup guide](integrations/whatsapp-baileys/SETUP.md). Configure the shared secret and Gmail App Password on Vercel, deploy the API, then configure and pair the Linux worker. No `META_*` credentials or Meta webhook subscriptions are used.
 
-### Create the Meta app
-
-1. Open Meta for Developers.
-2. Create a new app suitable for WhatsApp.
-3. Add or configure the **WhatsApp** product.
-4. Follow Meta's current WhatsApp Cloud API onboarding.
-5. Connect the dedicated WhatsApp phone number.
-
-Record these values:
-
-```text
-META_ACCESS_TOKEN
-META_PHONE_NUMBER_ID
-META_APP_SECRET
-```
-
-Create your own long random verification value for:
-
-```text
-META_VERIFY_TOKEN
-```
-
-Keep all of these values private.
-
-### Meta business verification note
-
-Do not assume that every optional Meta Business verification step must be completed before starting.
-
-Set up the app, WhatsApp Cloud API, and dedicated number first.
-
-Meta may require additional verification depending on:
-
-- account type
-- production use
-- messaging limits
-- region
-- number
-- features enabled
-
-If Meta specifically marks a verification step as required for your setup, complete that step.
+The Meta implementation is preserved under `integrations/whatsapp-meta/` and excluded from Vercel. Switching back requires source and deployment changes; `WHATSAPP_PROVIDER` has no effect.
 
 ---
 
@@ -450,21 +412,15 @@ BLOB_READ_WRITE_TOKEN=
 
 If you create an activity without an image, Blob is not used. Uploading an image requires this token.
 
-### WhatsApp / Meta
+### WhatsApp / Baileys bridge
 
 ```text
-META_VERIFY_TOKEN=
-META_ACCESS_TOKEN=
-META_PHONE_NUMBER_ID=
-META_APP_SECRET=
+WHATSAPP_BRIDGE_SECRET=
+GMAIL_USER=aolnagawara@gmail.com
+GMAIL_APP_PASSWORD=
 ```
 
-Optional:
-
-```text
-META_API_VERSION=
-WHATSAPP_PENDING_TTL_SECONDS=300
-```
+Generate the secret with `openssl rand -hex 32`; use the identical value in the worker. Gmail needs an App Password. Keep `APP_DATA_MODE=sheets`. Remove unused `META_*`, `WHATSAPP_PROVIDER`, and `WHATSAPP_PENDING_TTL_SECONDS` values from Vercel to avoid confusion; stale values cannot enable Meta.
 
 ### Service Account private key
 
@@ -503,39 +459,26 @@ This exact URL must be configured in:
 - Google Cloud OAuth Client
 - `GOOGLE_REDIRECT_URI` in Vercel
 
-### WhatsApp webhook
+### WhatsApp bridge
 
-Your Meta webhook will be:
+The Linux worker forwards messages to:
 
 ```text
-https://YOUR-DOMAIN/api/whatsapp/webhook
+https://YOUR-DOMAIN/api/whatsapp/bridge
 ```
 
 ---
 
-## 12. Configure the WhatsApp webhook
+## 12. Configure the Linux WhatsApp worker
 
-After the Vercel production deployment is available:
+After deploying the Vercel environment variables, follow [SETUP.md](integrations/whatsapp-baileys/SETUP.md) to install the isolated worker dependencies and create `integrations/whatsapp-baileys/.env.local`:
 
-1. Open the WhatsApp configuration in Meta.
-2. Enter:
-
-```text
-https://YOUR-DOMAIN/api/whatsapp/webhook
+```dotenv
+WHATSAPP_BRIDGE_URL=https://YOUR-DOMAIN/api/whatsapp/bridge
+WHATSAPP_BRIDGE_SECRET=THE_SAME_SECRET_AS_VERCEL
 ```
 
-as the webhook/callback URL.
-
-3. Enter the same value you stored in Vercel as:
-
-```text
-META_VERIFY_TOKEN
-```
-
-4. Complete Meta's webhook verification.
-5. Subscribe to the WhatsApp message events required by the app.
-
-The app also uses `META_APP_SECRET` to verify that incoming webhook requests really came from Meta.
+Run `pnpm whatsapp:check`, then `pnpm whatsapp:start`, and link the receiving phone by scanning the terminal QR code. Keep exactly one connected worker running. A volunteer may send `REGISTER` or `REGISTER Full Name` to bind their LID to an existing AllowedUsers entry. No WhatsApp text replies are sent.
 
 ---
 
@@ -604,16 +547,16 @@ From the live Seva workspace:
 Using an allowed volunteer phone number:
 
 1. Send a test lead message to the dedicated AOLF Connect WhatsApp number.
-2. Confirm that AOLF Connect responds.
-3. Confirm/save the lead.
-4. Open Google Sheets.
-5. Confirm that the lead was added or updated correctly.
+2. Confirm that the worker logs a queued message and Vercel acknowledges it as saved.
+3. Confirm that the lead was added or updated in Google Sheets before the blue tick.
+4. Check the volunteer's AllowedUsers email for the confirmation.
+5. Confirm that WhatsApp receives no text or Confirm/Edit reply.
 
 ---
 
 ## 15. Troubleshooting from Vercel
 
-No local debugging is required.
+For WhatsApp, check both the Linux worker output and Vercel runtime logs.
 
 If something does not work, start with **Vercel → Project → Deployments / Logs**.
 
@@ -641,12 +584,15 @@ The URLs must match exactly.
 
 Check:
 
-- `META_ACCESS_TOKEN`
-- `META_PHONE_NUMBER_ID`
-- `META_APP_SECRET`
-- `META_VERIFY_TOKEN`
-- Meta webhook URL
-- webhook subscription in Meta
+- the receiving phone can use WhatsApp and Linked Devices
+- exactly one `pnpm whatsapp:start` worker is running and connected
+- `WHATSAPP_BRIDGE_URL` points to the deployed `/api/whatsapp/bridge`
+- `WHATSAPP_BRIDGE_SECRET` matches on the worker and Vercel
+- `APP_DATA_MODE=sheets`, Sheets credentials, and service-account Editor access
+- AllowedUsers identity matching and a unique Leads campaign for the message month
+- `GMAIL_USER` and `GMAIL_APP_PASSWORD` for email delivery
+
+The bridge logs `message_processed` with a receipt ID and status, without lead text or phone numbers. HTTP 401 means bridge authentication failed, 503 means configuration/storage needs attention, and GET returns 405 because the bridge accepts signed POST requests only. See [the setup and retry guide](integrations/whatsapp-baileys/SETUP.md).
 
 ### Course image upload fails
 
@@ -667,7 +613,6 @@ Redeploy the application in Vercel after changing environment variables.
 ## 16. Final installation checklist
 
 - [ ] Dedicated organization email/account prepared
-- [ ] Dedicated Meta/Facebook Business setup prepared
 - [ ] Dedicated WhatsApp number prepared and controlled by the organization
 - [ ] GitHub repository or fork prepared
 - [ ] Google Sheet created from the supplied template
@@ -677,15 +622,15 @@ Redeploy the application in Vercel after changing environment variables.
 - [ ] Google Sheet shared with the Service Account as Editor
 - [ ] Google OAuth client created
 - [ ] OAuth production callback URL configured
-- [ ] Meta app created
-- [ ] WhatsApp Cloud API configured
-- [ ] Dedicated WhatsApp number connected
+- [ ] Baileys worker installed and paired with the receiving WhatsApp phone
 - [ ] Vercel project created from GitHub
 - [ ] Public Vercel Blob store created and `BLOB_READ_WRITE_TOKEN` added
 - [ ] All required Vercel environment variables added
 - [ ] Domain connected to Vercel
 - [ ] Latest Vercel production deployment shows **Ready**
-- [ ] WhatsApp webhook verified in Meta
+- [ ] Bridge secret matches on Linux and Vercel
+- [ ] Gmail App Password configured on Vercel
+- [ ] AllowedUsers includes volunteer emails, names, mobiles and LIDs
 - [ ] Google sign-in tested with an allowed user
 - [ ] Non-allowed Google user denied access
 - [ ] Google Sheet read/write tested from the live app

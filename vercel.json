@@ -1,6 +1,9 @@
 {
   "rewrites": [
-    {"source": "/seva/add-lead", "destination": "/seva.html"},
+    {
+      "source": "/seva/add-lead",
+      "destination": "/seva.html"
+    },
     {
       "source": "/seva",
       "destination": "/seva.html"
@@ -52,6 +55,19 @@
     {
       "source": "/courses",
       "destination": "/api/courses?public=1"
+    },
+    {
+      "source": "/api/whatsapp/bridge",
+      "destination": "/api/whatsapp/webhook"
     }
-  ]
+  ],
+  "functions": {
+    "api/whatsapp/webhook.ts": {
+      "maxDuration": 120,
+      "excludeFiles": "{integrations/**,.whatsapp-baileys/**,.whatsapp-baileys.lock/**,tests/**}"
+    },
+    "api/**/*.ts": {
+      "excludeFiles": "{integrations/**,.whatsapp-baileys/**,.whatsapp-baileys.lock/**,tests/**}"
+    }
+  }
 }
