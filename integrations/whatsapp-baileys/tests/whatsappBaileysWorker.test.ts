@@ -300,13 +300,15 @@ describe('durable receive-only Baileys worker', () => {
       saved: false,
       status: 'registered' as const
     }));
-    await queue.enqueue(bridgeMessage({ text: 'REGISTER' }));
+    await queue.enqueue(
+      bridgeMessage({ text: 'REGISTER volunteer@example.com' })
+    );
     await new QueueProcessor(queue, actions).drain();
     expect(actions.resolveLid).toHaveBeenCalledWith(message.chatJid);
     expect(actions.ingest).toHaveBeenCalledWith(
       expect.objectContaining({
         senderLid: '193376674648304@lid',
-        text: 'REGISTER'
+        text: 'REGISTER volunteer@example.com'
       })
     );
     expect(actions.read).toHaveBeenCalledTimes(1);
@@ -317,14 +319,14 @@ describe('durable receive-only Baileys worker', () => {
 
 describe('LID registration commands', () => {
   it.each(['REGISTER', ' register ', '/register'])(
-    'recognizes %s without a name',
+    'recognizes %s as a command with a missing email',
     (text) => {
       expect(parseLidRegistration(text)).toEqual({});
     }
   );
-  it('keeps an explicit full name for sheet matching', () => {
-    expect(parseLidRegistration('REGISTER Saurabh Jain')).toEqual({
-      name: 'Saurabh Jain'
+  it('normalizes an explicit email for sheet matching', () => {
+    expect(parseLidRegistration('REGISTER Volunteer@Example.com')).toEqual({
+      email: 'volunteer@example.com'
     });
   });
   it.each(['registered', 'please register me', 'Sandip 9988776655 HP Hot Nov'])(

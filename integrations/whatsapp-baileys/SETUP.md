@@ -63,36 +63,29 @@ The bridge creates a hidden `WhatsAppInbox` tab in the **data spreadsheet** on f
 
 Ensure each volunteer has the correct `email`, `name`, `mobile`, and `lid` in `AllowedUsers`. Leave `lid` empty initially; the app adds this column to an existing sheet on the first successful identity binding if needed. Store full identifiers as text, such as `193376674648304@lid`, never as spreadsheet numbers. The service account needs Editor access to the access spreadsheet as well as the data spreadsheet. If you customized `allowedUsersRange`, make sure it includes the new column (the default `AllowedUsers!A:Z` does).
 
-Vercel identifies the volunteer in this order:
+Vercel identifies lead senders by an exact stored LID (ignoring a device suffix such as `:2`), or a unique registered phone number if WhatsApp supplies one. WhatsApp display names are not used for matching or automatic LID binding. If neither identifier matches, the volunteer must register using their AllowedUsers email first.
 
-1. An exact stored LID, ignoring a device suffix such as `:2`.
-2. A unique registered phone number, if WhatsApp supplies one.
-3. A unique exact full-name match against the incoming WhatsApp **sender display name**, not the lead's name in the message text. Names are normalized with Unicode NFKC, lowercase, and collapsed whitespace. There is no partial-name, initials, accent removal, punctuation removal, or fuzzy matching.
+The selected volunteer's LID is stored or updated before a save can be acknowledged. Duplicate LIDs/phone numbers, conflicting LID and phone matches, and invalid volunteer email addresses are left unmatched with no blue tick. Existing stored LIDs continue working after this change.
 
-The selected volunteer's LID is stored or updated before a save can be acknowledged. Future messages can match by LID even if the display name changes or no phone mapping is available. Duplicate names, duplicate LIDs/phone numbers, conflicting LID and phone matches, and invalid volunteer email addresses are left unmatched with no automatic reassignment or blue tick. Use distinct full profile names matching the sheet; for duplicates, enter the correct LID manually or use a phone match.
-
-**Name-only binding is explicitly enabled at the owner's request. WhatsApp display names are user-controlled and can be copied; a unique name match does not verify identity.** An unknown sender using a volunteer's exact full name can acquire that volunteer's mapping, including replacing an existing LID. Keep this risk in mind when deciding who may submit leads or receive email. The standalone command still prints messages only and never accesses `AllowedUsers`.
-
-LIDs are per-user identifiers, not per group, according to [Baileys' v7 migration guide](https://baileys.wiki/migration/v7). Treat them as stable account identifiers rather than a lifetime guarantee: [LID refreshes following account-identity changes have been reported upstream](https://github.com/WhiskeySockets/Baileys/issues/2662). The full-name fallback can replace an obsolete LID under the matching policy above. This does not change the existing Google email sign-in rules.
+LIDs are per-user identifiers according to [Baileys' v7 migration guide](https://baileys.wiki/migration/v7). Treat them as stable account identifiers rather than a lifetime guarantee. An explicit email registration can replace an obsolete LID. This does not change the existing Google email sign-in rules.
 
 Email recipients are looked up on Vercel. Existing Indian mobile normalization and lead merge rules are retained: an existing mobile is updated, its assignee and campaign are preserved, and a new lead is assigned to the submitting volunteer and matching monthly Leads campaign. Defaults are HP, Hot, and the original message's month in Asia/Kolkata. A missing or ambiguous campaign is rejected by email.
 
 ## Volunteer LID registration
 
-Once the API is deployed and the app-connected worker is running, a volunteer can send either command to the receiving WhatsApp number:
+Once the API is deployed and the app-connected worker is running, a volunteer sends:
 
 ```text
-REGISTER
-REGISTER Saurabh Jain
+REGISTER volunteer@example.com
 ```
 
-`REGISTER` uses the sender's WhatsApp display name when a LID/phone match is not already known. `REGISTER Full Name` supplies the exact full name in `AllowedUsers` when the profile uses a nickname. Commands are case-insensitive; `/register` is also accepted. The volunteer must already have an `AllowedUsers` entry with a valid email. Unknown or ambiguous names do not create new volunteers. A requested name that conflicts with an existing LID/phone match is not reassigned.
+Use the email already present in `AllowedUsers`. Commands and email matching are case-insensitive; surrounding whitespace and `/register` are accepted. The email must be valid and match exactly one row. Bare `REGISTER`, the old `REGISTER Full Name` syntax, invalid/unknown emails, and duplicate email rows are ignored without updating a LID, saving a lead, sending email, or marking the message read. No fallback to the WhatsApp display name is used. If the email conflicts with a volunteer already identified by LID or phone, the registration is not reassigned.
 
-A successful command saves the LID, records a deduplicated registration receipt, sends the blue tick after Vercel confirms the sheet update, and queues a registration confirmation email. It does **not** create or update a lead and does not require a monthly Leads campaign. No WhatsApp text response is sent. If a phone-addressed message has no LID attached, the worker first attempts Baileys' phone-to-LID lookup. Registration is not acknowledged as successful if no LID is available; an identified volunteer receives a retry explanation by email.
+A successful command saves the LID, records a deduplicated registration receipt, sends the blue tick after Vercel confirms the sheet update, and queues a registration confirmation email. It does **not** create or update a lead and does not require a monthly Leads campaign. No WhatsApp text response is sent. If a phone-addressed message has no LID attached, the worker first attempts Baileys' phone-to-LID lookup. Registration is not acknowledged as successful if no LID is available; an identified volunteer receives a retry explanation by email and should resend `REGISTER volunteer@example.com`.
 
-The existing automatic name/phone fallback on lead messages remains enabled. Clearing a `lid` cell therefore does not revoke eligibility: a later registration or lead can bind it again. Remove the volunteer's entire `AllowedUsers` row to remove that volunteer's eligibility. As requested, there is no OTP or approval step; someone who knows another eligible volunteer's name could impersonate them, so this is not a strong identity-verification or attacker-blocking mechanism. The standalone test continues to print registration commands only and makes no sheet changes.
+Phone fallback on lead messages remains enabled. Clearing a `lid` cell does not revoke eligibility: a later email registration or phone match can bind it again. Remove the volunteer's entire `AllowedUsers` row to remove their eligibility. As requested, there is no OTP or approval step; knowing an eligible email is sufficient to request a new binding when the sender has no conflicting identity. The standalone test only prints registration commands and makes no sheet changes.
 
-Deploy the updated API and restart the app-connected worker together, since registration introduces an explicit `registered` acknowledgement alongside ordinary lead-save acknowledgements.
+Deploy the updated API to Vercel. On Oracle, stop the service, pull the updated code, and start the service again. No QR scan or session reset is required. Existing stored LIDs and pending receipts are preserved.
 
 ## 2. Install locally on Linux
 

@@ -204,15 +204,29 @@ describe('durable lead and message receipt commit', () => {
     expect(tables.Leads).toHaveLength(1);
   });
 
-  it('binds a LID using a unique sender name and recognizes subsequent messages by LID alone', async () => {
+  it('does not bind or save a lead from an unknown LID with a matching display name', async () => {
+    const receipt = await ingestBridgeMessage(
+      bridgeMessage({
+        chatJid: '123@lid',
+        senderPhone: '',
+        senderName: 'Volunteer'
+      })
+    );
+    expect(receipt.status).toBe('ignored');
+    expect(update).not.toHaveBeenCalled();
+    expect(tables.Leads).toHaveLength(1);
+  });
+
+  it('registers a LID using email and recognizes subsequent messages by LID alone', async () => {
     const first = await ingestBridgeMessage(
       bridgeMessage({
         chatJid: '193376674648304@lid',
         senderPhone: '',
-        senderName: '  VOLUNTEER  '
+        senderName: 'Nickname',
+        text: 'REGISTER volunteer@example.com'
       })
     );
-    expect(first.status).toBe('saved');
+    expect(first.status).toBe('registered');
     expect(tables.AllowedUsers[0]).toEqual(['email', 'name', 'mobile', 'lid']);
     expect(tables.AllowedUsers[1][3]).toBe('193376674648304@lid');
     const next = await ingestBridgeMessage(
@@ -231,9 +245,7 @@ describe('durable lead and message receipt commit', () => {
   it('cannot save or acknowledge a lead when writing its LID binding fails', async () => {
     update.mockRejectedValueOnce(new Error('AllowedUsers is read-only'));
     await expect(
-      ingestBridgeMessage(
-        bridgeMessage({ chatJid: '123@lid', senderPhone: '' })
-      )
+      ingestBridgeMessage(bridgeMessage({ chatJid: '123@lid' }))
     ).rejects.toThrow();
     expect(tables.Leads).toHaveLength(1);
     expect(tables.WhatsAppInbox).toHaveLength(1);
@@ -270,32 +282,33 @@ describe('durable lead and message receipt commit', () => {
     expect(await findBridgeReceipt(result.id)).toEqual(result);
   });
 
-  it.each(['REGISTER', '/register', 'register Volunteer'])(
-    'registers a LID with %s without creating a lead',
-    async (text) => {
-      tables.Campaigns = [];
-      const message = bridgeMessage({
-        text,
-        chatJid: '193376674648304@lid',
-        senderPhone: ''
-      });
-      const receipt = await ingestBridgeMessage(message);
-      expect(receipt.status).toBe('registered');
-      expect(receipt.volunteerEmail).toBe('volunteer@example.com');
-      expect(receipt.emailStatus).toBe('pending');
-      expect(tables.AllowedUsers[1][3]).toBe('193376674648304@lid');
-      expect(tables.Leads).toHaveLength(1);
-      expect(batch.mock.calls[0][1]).toHaveLength(1);
-      expect(await ingestBridgeMessage(message)).toEqual(receipt);
-      expect(update).toHaveBeenCalledTimes(1);
-      expect(batch).toHaveBeenCalledTimes(1);
-    }
-  );
+  it.each([
+    'REGISTER volunteer@example.com',
+    '/register volunteer@example.com',
+    'register VOLUNTEER@EXAMPLE.COM'
+  ])('registers a LID with %s without creating a lead', async (text) => {
+    tables.Campaigns = [];
+    const message = bridgeMessage({
+      text,
+      chatJid: '193376674648304@lid',
+      senderPhone: ''
+    });
+    const receipt = await ingestBridgeMessage(message);
+    expect(receipt.status).toBe('registered');
+    expect(receipt.volunteerEmail).toBe('volunteer@example.com');
+    expect(receipt.emailStatus).toBe('pending');
+    expect(tables.AllowedUsers[1][3]).toBe('193376674648304@lid');
+    expect(tables.Leads).toHaveLength(1);
+    expect(batch.mock.calls[0][1]).toHaveLength(1);
+    expect(await ingestBridgeMessage(message)).toEqual(receipt);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(batch).toHaveBeenCalledTimes(1);
+  });
 
-  it('allows an explicit AllowedUsers name when the WhatsApp profile name differs', async () => {
+  it('allows an explicit AllowedUsers email when the WhatsApp profile name differs', async () => {
     const receipt = await ingestBridgeMessage(
       bridgeMessage({
-        text: 'REGISTER Volunteer',
+        text: 'REGISTER volunteer@example.com',
         chatJid: '123@lid',
         senderPhone: '',
         senderName: 'Nickname'
@@ -306,10 +319,10 @@ describe('durable lead and message receipt commit', () => {
     expect(tables.Leads).toHaveLength(1);
   });
 
-  it('does not create AllowedUsers entries or leads for an unknown registration name', async () => {
+  it('does not create AllowedUsers entries or leads for an unknown registration email', async () => {
     const receipt = await ingestBridgeMessage(
       bridgeMessage({
-        text: 'REGISTER Unknown Name',
+        text: 'REGISTER unknown@example.com',
         chatJid: '123@lid',
         senderPhone: '',
         senderName: 'Unknown Name'
@@ -322,9 +335,28 @@ describe('durable lead and message receipt commit', () => {
     expect(tables.Leads).toHaveLength(1);
   });
 
+  it.each([
+    'REGISTER',
+    '/register',
+    'REGISTER Volunteer',
+    'REGISTER invalid@',
+    'REGISTER unknown@example.com'
+  ])(
+    'ignores invalid registration without binding or saving a lead: %s',
+    async (text) => {
+      const receipt = await ingestBridgeMessage(
+        bridgeMessage({ text, chatJid: '123@lid' })
+      );
+      expect(receipt.status).toBe('ignored');
+      expect(receipt.emailStatus).toBe('not_required');
+      expect(update).not.toHaveBeenCalled();
+      expect(tables.Leads).toHaveLength(1);
+    }
+  );
+
   it('does not report registration success when no LID could be resolved', async () => {
     const receipt = await ingestBridgeMessage(
-      bridgeMessage({ text: 'REGISTER' })
+      bridgeMessage({ text: 'REGISTER volunteer@example.com' })
     );
     expect(receipt.status).toBe('rejected');
     expect(receipt.reason).toContain('LID was not available');
@@ -337,7 +369,11 @@ describe('durable lead and message receipt commit', () => {
     update.mockRejectedValueOnce(new Error('Cannot write AllowedUsers'));
     await expect(
       ingestBridgeMessage(
-        bridgeMessage({ text: 'REGISTER', chatJid: '123@lid', senderPhone: '' })
+        bridgeMessage({
+          text: 'REGISTER volunteer@example.com',
+          chatJid: '123@lid',
+          senderPhone: ''
+        })
       )
     ).rejects.toThrow();
     expect(tables.WhatsAppInbox).toHaveLength(1);

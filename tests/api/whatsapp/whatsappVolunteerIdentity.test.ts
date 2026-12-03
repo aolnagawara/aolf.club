@@ -13,7 +13,7 @@ vi.mock('../../../api/_lib/sheets/layout.js', () => ({
 }));
 import { findAllowedVolunteer } from '../../../api/_lib/whatsapp/volunteerIdentity.js';
 let rows: string[][];
-describe('AllowedUsers LID and sender-name lookup', () => {
+describe('AllowedUsers LID, phone and registration-email lookup', () => {
   beforeEach(() => {
     rows = [
       ['email', 'name', 'mobile', 'lid'],
@@ -27,6 +27,27 @@ describe('AllowedUsers LID and sender-name lookup', () => {
     read.mockReset().mockImplementation(async () => structuredClone(rows));
     write.mockReset().mockResolvedValue(undefined);
   });
+  it('never binds an unknown sender just because the display name matches', async () => {
+    expect(
+      (await findAllowedVolunteer({ lid: '222@lid', name: 'Saurabh Jain' }))
+        .status
+    ).toBe('unmatched');
+    expect(write).not.toHaveBeenCalled();
+  });
+  it.each(['', 'Saurabh Jain', 'saurabh@', 'unknown@example.com'])(
+    'refuses missing, malformed or unknown email %s even for a known LID',
+    async (requestedEmail) => {
+      expect(
+        (
+          await findAllowedVolunteer({
+            lid: '193376674648304@lid',
+            requestedEmail
+          })
+        ).status
+      ).toBe('unmatched');
+      expect(write).not.toHaveBeenCalled();
+    }
+  );
   it('uses an exact LID without requiring a phone number or matching display name', async () => {
     const result = await findAllowedVolunteer({
       lid: '193376674648304:4@lid',
@@ -61,15 +82,15 @@ describe('AllowedUsers LID and sender-name lookup', () => {
       { range: 'AllowedUsers!D2', values: [['222@lid']] }
     ]);
   });
-  it('creates a missing lid column and saves a normalized string on a unique name match', async () => {
+  it('creates a missing lid column on a case-insensitive exact email match', async () => {
     rows = rows.map((row) => row.slice(0, 3));
     const result = await findAllowedVolunteer({
       lid: '193376674648304:7@lid',
-      name: '  Ｓａｕｒａｂｈ   JAIN  '
+      requestedEmail: '  SAURABH@EXAMPLE.COM  '
     });
     expect(result).toEqual(
       expect.objectContaining({
-        volunteer: expect.objectContaining({ matchedBy: 'name' })
+        volunteer: expect.objectContaining({ matchedBy: 'email' })
       })
     );
     expect(write).toHaveBeenCalledWith('access', [
@@ -77,10 +98,10 @@ describe('AllowedUsers LID and sender-name lookup', () => {
       { range: 'AllowedUsers!D2', values: [['193376674648304@lid']] }
     ]);
   });
-  it('can replace an old LID through the explicitly selected unique-name fallback', async () => {
+  it('can replace an old LID through explicit email registration', async () => {
     const result = await findAllowedVolunteer({
       lid: '222@lid',
-      name: 'Saurabh Jain'
+      requestedEmail: 'saurabh@example.com'
     });
     expect(result.status).toBe('matched');
     expect(write).toHaveBeenCalledWith('access', [
@@ -96,16 +117,16 @@ describe('AllowedUsers LID and sender-name lookup', () => {
       expect(write).not.toHaveBeenCalled();
     }
   );
-  it('refuses duplicate normalized full names', async () => {
-    rows.push(['other@example.com', '  SAURABH  Jain ', '9988776655', '']);
+  it('refuses duplicate normalized emails', async () => {
+    rows.push([' SAURABH@EXAMPLE.COM ', 'Other Name', '9988776655', '']);
     const result = await findAllowedVolunteer({
       lid: '222@lid',
-      name: 'Saurabh Jain'
+      requestedEmail: 'saurabh@example.com'
     });
     expect(result).toEqual(
       expect.objectContaining({
         status: 'unmatched',
-        reason: expect.stringContaining('multiple volunteers')
+        reason: expect.stringContaining('multiple AllowedUsers rows')
       })
     );
     expect(write).not.toHaveBeenCalled();
@@ -121,7 +142,7 @@ describe('AllowedUsers LID and sender-name lookup', () => {
       (
         await findAllowedVolunteer({
           lid: '193376674648304@lid',
-          name: 'Saurabh Jain'
+          requestedEmail: 'saurabh@example.com'
         })
       ).status
     ).toBe('unmatched');
@@ -142,39 +163,47 @@ describe('AllowedUsers LID and sender-name lookup', () => {
         await findAllowedVolunteer({
           lid: '222@lid',
           phone: '9876543210',
-          name: 'Saurabh Jain'
+          requestedEmail: 'saurabh@example.com'
         })
       ).status
     ).toBe('unmatched');
     expect(write).not.toHaveBeenCalled();
   });
-  it('requires a valid AllowedUsers email before binding a name', async () => {
+  it('requires a known valid registration email', async () => {
     rows[1][0] = '';
     expect(
-      (await findAllowedVolunteer({ lid: '222@lid', name: 'Saurabh Jain' }))
-        .status
+      (
+        await findAllowedVolunteer({
+          lid: '222@lid',
+          requestedEmail: 'saurabh@example.com'
+        })
+      ).status
     ).toBe('unmatched');
     expect(write).not.toHaveBeenCalled();
   });
-  it('keeps the binding unchanged when the name matches but no LID is available', async () => {
-    expect((await findAllowedVolunteer({ name: 'Saurabh Jain' })).status).toBe(
-      'matched'
-    );
+  it('keeps the binding unchanged when the email matches but no LID is available', async () => {
+    expect(
+      (await findAllowedVolunteer({ requestedEmail: 'saurabh@example.com' }))
+        .status
+    ).toBe('matched');
     expect(write).not.toHaveBeenCalled();
   });
   it('does not swallow a failed access-sheet write', async () => {
     write.mockRejectedValueOnce(new Error('Access sheet write failed'));
     await expect(
-      findAllowedVolunteer({ lid: '222@lid', name: 'Saurabh Jain' })
+      findAllowedVolunteer({
+        lid: '222@lid',
+        requestedEmail: 'saurabh@example.com'
+      })
     ).rejects.toThrow('Access sheet write failed');
   });
 
-  it('does not silently register a different requested name for an already identified LID', async () => {
+  it('does not reassign an identified LID to another requested email', async () => {
     rows.push(['other@example.com', 'Other Volunteer', '9988776655', '']);
     const result = await findAllowedVolunteer({
       lid: '193376674648304@lid',
       name: 'Other Volunteer',
-      requestedName: 'Other Volunteer'
+      requestedEmail: 'other@example.com'
     });
     expect(result.status).toBe('unmatched');
     expect(write).not.toHaveBeenCalled();

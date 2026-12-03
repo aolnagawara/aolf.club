@@ -1,8 +1,5 @@
 import { z } from 'zod';
-import {
-  normalizeVolunteerLid,
-  normalizeVolunteerName
-} from '../../../shared/whatsapp/whatsappIdentity.js';
+import { normalizeVolunteerLid } from '../../../shared/whatsapp/whatsappIdentity.js';
 import {
   normalizeEmail,
   normalizeIndianMobile
@@ -20,12 +17,12 @@ export type VolunteerIdentity = {
   phone?: string;
   lid?: string;
   name?: string;
-  requestedName?: string;
+  requestedEmail?: string;
 };
 type Match = {
   email: string;
   mobile: string;
-  matchedBy: 'lid' | 'phone' | 'name';
+  matchedBy: 'lid' | 'phone' | 'email';
 };
 export type VolunteerIdentityResult =
   | { status: 'matched'; volunteer: Match }
@@ -48,11 +45,6 @@ export async function findAllowedVolunteer(
     'phone',
     'volunteerMobile'
   ]);
-  const nameIndex = findHeaderIndex(headers, [
-    'name',
-    'volunteerName',
-    'volunteer_name'
-  ]);
   const lidIndex = findHeaderIndex(headers, [
     'lid',
     'whatsappLid',
@@ -66,7 +58,29 @@ export async function findAllowedVolunteer(
     return noMatch('AllowedUsers is missing its email column.');
   const phone = normalizeIndianMobile(identity.phone || '');
   const lid = normalizeVolunteerLid(identity.lid);
-  const name = normalizeVolunteerName(identity.name);
+  const requestedEmail =
+    identity.requestedEmail === undefined
+      ? undefined
+      : normalizeEmail(identity.requestedEmail);
+  if (
+    requestedEmail !== undefined &&
+    !z.email().safeParse(requestedEmail).success
+  )
+    return noMatch(
+      'Send REGISTER followed by your AllowedUsers email address.'
+    );
+  const emailMatches = requestedEmail
+    ? records.filter(
+        ({ record }) =>
+          normalizeEmail(record[headers[emailIndex]]) === requestedEmail
+      )
+    : [];
+  if (requestedEmail !== undefined && emailMatches.length !== 1)
+    return noMatch(
+      emailMatches.length > 1
+        ? 'The registration email appears in multiple AllowedUsers rows.'
+        : 'The registration email is not in AllowedUsers.'
+    );
   const lidMatches =
     lid && lidIndex >= 0
       ? records.filter(
@@ -95,29 +109,16 @@ export async function findAllowedVolunteer(
   let row = lidMatches[0] || phoneMatches[0];
   let matchedBy: Match['matchedBy'] = lidMatches.length ? 'lid' : 'phone';
   if (!row) {
-    const nameMatches =
-      name && nameIndex >= 0
-        ? records.filter(
-            ({ record }) =>
-              normalizeVolunteerName(record[headers[nameIndex]]) === name
-          )
-        : [];
-    if (nameMatches.length > 1)
-      return noMatch(
-        'The sender name matches multiple volunteers. No LID was changed.'
-      );
-    if (!nameMatches.length) return noMatch('Sender is not in AllowedUsers.');
-    row = nameMatches[0];
-    matchedBy = 'name';
+    if (!emailMatches.length) return noMatch('Sender is not in AllowedUsers.');
+    row = emailMatches[0];
+    matchedBy = 'email';
   }
   if (
-    identity.requestedName &&
-    (nameIndex < 0 ||
-      normalizeVolunteerName(row.record[headers[nameIndex]]) !==
-        normalizeVolunteerName(identity.requestedName))
+    requestedEmail !== undefined &&
+    row.rowNumber !== emailMatches[0].rowNumber
   ) {
     return noMatch(
-      'The registration name conflicts with the volunteer identified by LID or phone.'
+      'The registration email conflicts with the volunteer identified by LID or phone.'
     );
   }
   const email = normalizeEmail(row.record[headers[emailIndex]]);

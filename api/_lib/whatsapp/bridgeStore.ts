@@ -209,8 +209,7 @@ export async function ingestBridgeMessage(
     const matched = await findAllowedVolunteer({
       lid,
       phone: message.senderPhone,
-      name: registration.name || message.senderName,
-      requestedName: registration.name
+      requestedEmail: registration.email || ''
     });
     const receipt: BridgeReceipt = {
       id,
@@ -229,7 +228,7 @@ export async function ingestBridgeMessage(
       receipt.volunteerEmail = matched.volunteer.email;
       if (!lid)
         receipt.reason =
-          'Your WhatsApp LID was not available. Please send REGISTER again later.';
+          'Your WhatsApp LID was not available. Please send REGISTER followed by your email address again later.';
     } else receipt.reason = matched.reason;
     // Registration updates AllowedUsers and its receipt only, never Leads.
     await commitBridgeReceipt(receipt);
