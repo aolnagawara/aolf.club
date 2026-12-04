@@ -290,7 +290,7 @@ export function createRecordActionMethods() {
         event.stopImmediatePropagation();
         return;
       }
-      if (this.leadQueueView !== 'table' && (event.ctrlKey || event.metaKey)) {
+      if (!this.isTableLayout() && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
         event.stopImmediatePropagation();
         this.toggleLeadSelection(lead);

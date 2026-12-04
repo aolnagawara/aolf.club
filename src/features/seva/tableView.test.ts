@@ -103,3 +103,97 @@ describe('table lead editor', () => {
     });
   });
 });
+
+describe('responsive lead workspace', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('forces a table on laptops and restores the mobile preference after resizing without losing unsaved edits', async () => {
+    let onChange: ((event: MediaQueryListEvent) => void) | undefined;
+    const remove = vi.fn();
+    const setItem = vi.fn();
+    const query = {
+      matches: true,
+      addEventListener: vi.fn(
+        (_type: string, listener: (event: MediaQueryListEvent) => void) => {
+          onChange = listener;
+        }
+      ),
+      removeEventListener: remove
+    };
+    vi.stubGlobal('window', {
+      matchMedia: vi.fn(() => query),
+      localStorage: { getItem: () => 'cards', setItem }
+    });
+    const app = sevaWorkspace();
+    app.restoreLeadQueueView();
+    const lead = app.normalizeLead({
+      id: 'one',
+      name: 'Unsaved lead',
+      notes: 'Keep this note'
+    });
+    app.leads = [lead];
+    app.markLeadDirty(lead);
+    app.initResponsiveLayout();
+    expect(window.matchMedia).toHaveBeenCalledWith('(min-width: 1024px)');
+    expect(app.isTableLayout()).toBe(true);
+    await app.selectLeadQueueView('table');
+    expect(app.leadQueueView).toBe('cards');
+    expect(setItem).not.toHaveBeenCalled();
+    onChange!({ matches: false } as MediaQueryListEvent);
+    expect(app.isTableLayout()).toBe(false);
+    expect(app.leads[0]).toBe(lead);
+    expect(lead.notes).toBe('Keep this note');
+    expect(lead.isDirty).toBe(true);
+    app.destroyResponsiveLayout();
+    expect(remove).toHaveBeenCalledWith('change', onChange);
+  });
+
+  it('shows every matching row on desktop while preserving mobile pagination', () => {
+    const { app } = setup();
+    app.leads = Array.from({ length: 60 }, (_, i) =>
+      app.normalizeLead({
+        id: String(i),
+        name: `Lead ${i}`,
+        quality: i < 40 ? 'Hot' : 'Cold'
+      })
+    );
+    app.selectedFilter = 'hot';
+    app.pageSize = 25;
+    app.isDesktopLayout = true;
+    expect(app.displayedLeads()).toHaveLength(40);
+    app.isDesktopLayout = false;
+    expect(app.displayedLeads()).toHaveLength(25);
+  });
+
+  it('selects and clears matching rows without affecting hidden selections', () => {
+    const { app } = setup();
+    app.leads = [
+      app.normalizeLead({ id: 'hot', quality: 'Hot' }),
+      app.normalizeLead({ id: 'cold', quality: 'Cold' })
+    ];
+    app.selectedFilter = 'hot';
+    app.selectedIds = new Set(['cold']);
+    app.toggleDesktopLeadSelection();
+    expect(app.areAllDesktopLeadsSelected()).toBe(true);
+    expect([...app.selectedIds]).toEqual(['cold', 'hot']);
+    app.toggleDesktopLeadSelection();
+    expect([...app.selectedIds]).toEqual(['cold']);
+    app.isBulkActionPending = true;
+    app.toggleDesktopLeadSelection();
+    expect([...app.selectedIds]).toEqual(['cold']);
+  });
+
+  it('saves a desktop picker change immediately even when mobile preference is cards', async () => {
+    const { app, lead, updateLead } = setup();
+    app.leadQueueView = 'cards';
+    app.isDesktopLayout = true;
+    await app.applyLeadPickerValue(lead, 'quality', 'Warm');
+    expect(updateLead).toHaveBeenCalledWith(
+      expect.objectContaining({ quality: 'Warm' })
+    );
+    expect(lead.isDirty).toBe(false);
+  });
+});

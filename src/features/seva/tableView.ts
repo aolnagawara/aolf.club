@@ -18,6 +18,61 @@ function viewStorageKey(email: string): string {
 
 export function createTableViewMethods() {
   return {
+    initResponsiveLayout(this: SevaWorkspaceContext): void {
+      this.destroyResponsiveLayout();
+      if (typeof window.matchMedia !== 'function') return;
+      const query = window.matchMedia('(min-width: 1024px)');
+      this.isDesktopLayout = query.matches;
+      this.desktopMediaQuery = query;
+      this.desktopLayoutChangeHandler = (event) => {
+        this.isDesktopLayout = event.matches;
+        this.cancelCardLongPress();
+      };
+      query.addEventListener('change', this.desktopLayoutChangeHandler);
+    },
+    destroyResponsiveLayout(this: SevaWorkspaceContext): void {
+      if (this.desktopMediaQuery && this.desktopLayoutChangeHandler)
+        this.desktopMediaQuery.removeEventListener(
+          'change',
+          this.desktopLayoutChangeHandler
+        );
+      this.desktopMediaQuery = null;
+      this.desktopLayoutChangeHandler = null;
+    },
+    isTableLayout(this: SevaWorkspaceContext): boolean {
+      return this.isDesktopLayout || this.leadQueueView === 'table';
+    },
+    displayedLeads(this: SevaWorkspaceContext): Lead[] {
+      return this.isDesktopLayout ? this.filteredLeads() : this.visibleLeads();
+    },
+    getLeadVolunteerLabel(this: SevaWorkspaceContext, lead: Lead): string {
+      const email = lead.assignedVolunteerEmail.trim().toLowerCase();
+      return (
+        this.appConfig.volunteers?.find(
+          (volunteer) => volunteer.email.trim().toLowerCase() === email
+        )?.name ||
+        email ||
+        'Unassigned'
+      );
+    },
+    areAllDesktopLeadsSelected(this: SevaWorkspaceContext): boolean {
+      const leads = this.filteredLeads() as Lead[];
+      return (
+        leads.length > 0 && leads.every((lead) => this.isLeadSelected(lead))
+      );
+    },
+    toggleDesktopLeadSelection(this: SevaWorkspaceContext): void {
+      if (this.isBulkActionPending) return;
+      const leads = this.filteredLeads() as Lead[];
+      const remove = this.areAllDesktopLeadsSelected();
+      const next = new Set(this.selectedIds);
+      for (const lead of leads) {
+        if (remove) next.delete(lead.id);
+        else next.add(lead.id);
+      }
+      this.selectedIds = next;
+      this.isFabOpen = false;
+    },
     restoreLeadQueueView(this: SevaWorkspaceContext): void {
       this.leadQueueView = 'cards';
       try {
@@ -35,7 +90,11 @@ export function createTableViewMethods() {
       this: SevaWorkspaceContext,
       view: LeadQueueView
     ): Promise<void> {
-      if (view === this.leadQueueView || !(await this.flushPendingSaves()))
+      if (
+        this.isDesktopLayout ||
+        view === this.leadQueueView ||
+        !(await this.flushPendingSaves())
+      )
         return;
       this.leadQueueView = view;
       this.resetTableInteraction();
@@ -133,6 +192,7 @@ export function createTableViewMethods() {
       this.$nextTick?.(() => {
         if (trigger?.isConnected && trigger.getClientRects().length)
           trigger.focus();
+        else if (this.isDesktopLayout) this.$refs?.leadQueueHeading?.focus();
         else this.$refs?.queueViewButton?.focus();
       });
     },

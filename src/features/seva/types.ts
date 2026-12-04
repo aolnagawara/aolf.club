@@ -108,6 +108,9 @@ export interface SevaWorkspaceState {
   bootstrapGeneration: number;
   leadSort: string;
   leadQueueView: LeadQueueView;
+  isDesktopLayout: boolean;
+  desktopMediaQuery: MediaQueryList | null;
+  desktopLayoutChangeHandler: ((event: MediaQueryListEvent) => void) | null;
   highlightedLeadId: string;
   expandedLeadNotes: Set<string>;
   tableEditDraft: Lead | null;
@@ -210,6 +213,7 @@ export interface SevaWorkspaceContext extends SevaWorkspaceState {
     createRecordQuality?: { focus: () => void };
     programEditor?: { focus: () => void };
     queueViewButton?: HTMLButtonElement;
+    leadQueueHeading?: HTMLElement;
     tableEditSheet?: HTMLElement;
     tableEditName?: HTMLInputElement;
     tableEditMobile?: HTMLInputElement;

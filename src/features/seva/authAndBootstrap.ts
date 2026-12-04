@@ -257,6 +257,7 @@ export function createAuthAndBootstrapMethods() {
     async init(this: SevaWorkspaceContext): Promise<void> {
       const redirectError = consumeAuthRedirectError();
       const requestedCampaignId = rememberRequestedCampaignId();
+      this.initResponsiveLayout();
       this.applyTextSizePreference();
       this.globalPointerDownHandler = (event: PointerEvent) =>
         this.handleGlobalPointerDown(event);
@@ -271,6 +272,18 @@ export function createAuthAndBootstrapMethods() {
       if (!this.authenticatedUser && !this.authError && redirectError) {
         this.authError = redirectError;
       }
+    },
+    destroy(this: SevaWorkspaceContext): void {
+      this.destroyResponsiveLayout();
+      if (this.globalPointerDownHandler)
+        document.removeEventListener(
+          'pointerdown',
+          this.globalPointerDownHandler,
+          true
+        );
+      if (this.actionMessageTimer !== null)
+        clearTimeout(this.actionMessageTimer);
+      this.cancelCardLongPress();
     },
     async initializeAuthenticatedSession(
       this: SevaWorkspaceContext,

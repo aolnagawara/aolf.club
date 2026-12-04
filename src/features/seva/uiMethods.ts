@@ -98,7 +98,7 @@ export function createUiMethods() {
         const qualityIconMap: Record<string, string> = {};
         qualityValues.forEach((quality: string) => {
           qualityIconMap[quality] =
-            lead && this.leadQueueView === 'table'
+            lead && this.isTableLayout()
               ? this.getTableQualityIcon(quality)
               : this.getQualityMeta(quality).icon;
         });
@@ -110,8 +110,9 @@ export function createUiMethods() {
           ? lead.quality
           : this.createRecordDraft.quality;
       } else if (lead) {
-        this.optionSheetTitle =
-          this.leadQueueView === 'table' ? 'Call response' : 'Update Status';
+        this.optionSheetTitle = this.isTableLayout()
+          ? 'Call response'
+          : 'Update Status';
         const statusIconMap: Record<string, string> = {};
         const statusValues = (this.statusOptions || []).filter(
           (status: string) => status !== 'Response'
@@ -243,7 +244,7 @@ export function createUiMethods() {
         this.markLeadFilterDirty(lead);
       }
       if (
-        this.leadQueueView === 'table' &&
+        this.isTableLayout() &&
         lead !== this.tableEditDraft &&
         lead.isDirty
       ) {
