@@ -22,6 +22,7 @@ function buildLeadFilterDataKey(leads: Lead[]): string {
       [
         lead.id,
         lead.createdAt,
+        lead.transferredAt,
         lead.lastSavedAt ?? lead.lastUpdated,
         lead._originalData?.name,
         lead.quality,
@@ -251,6 +252,7 @@ export function createDateAndFilterMethods() {
         this.visibleLeadLimit = this.pageSize;
       }
       this.filteredCriteriaKey = criteriaKey;
+      this.saveLeadFilters();
 
       const sourceLeads = this.leads || [];
       const dataKey = buildLeadFilterDataKey(sourceLeads);

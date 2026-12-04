@@ -1,3 +1,7 @@
+import {
+  type TransferLeadsRequest,
+  type TransferLeadsResponse
+} from '../../shared/contracts/appContracts';
 import type {
   AuthenticatedUser,
   AssignMembersRequest,
@@ -35,6 +39,7 @@ export interface LeadRepository {
   assignMembers(payload: AssignMembersRequest): Promise<AssignMembersResponse>;
   createLead(payload: CreateLeadRequest): Promise<CreateLeadResponse>;
   importLeads(payload: ImportLeadsRequest): Promise<ImportLeadsResponse>;
+  transferLeads(payload: TransferLeadsRequest): Promise<TransferLeadsResponse>;
   updateLead(payload: UpdateLeadRequest): Promise<UpdateLeadResponse>;
   deleteLead(payload: DeleteLeadRequest): Promise<DeleteLeadResponse>;
 }

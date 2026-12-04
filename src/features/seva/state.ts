@@ -88,8 +88,8 @@ export function createSevaWorkspaceInitialState(): SevaWorkspaceState {
       name: '',
       mobile: '',
       notes: '',
-      quality: 'Quality',
-      wishlistPrograms: [],
+      quality: 'Hot',
+      wishlistPrograms: ['HP'],
       campaignId: ''
     },
     isCreateRecordSaving: false,

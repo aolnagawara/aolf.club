@@ -233,6 +233,9 @@ export async function updateLeadForUser(
   store.leads[index] = {
     ...store.leads[index],
     ...parsed,
+    ...(targetVolunteerEmail && targetVolunteerEmail !== currentAssignee
+      ? { transferredAt: new Date().toISOString() }
+      : {}),
     notes: withVolunteerTransferNote(
       parsed.notes ?? store.leads[index].notes,
       currentAssignee,
@@ -249,6 +252,7 @@ export async function updateLeadForUser(
     success: true,
     lead: {
       id: parsed.id,
+      transferredAt: store.leads[index].transferredAt,
       lastUpdated: new Date().toISOString()
     }
   });

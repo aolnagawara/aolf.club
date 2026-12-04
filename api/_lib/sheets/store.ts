@@ -196,6 +196,7 @@ type LeadColumnMap = {
   followUp: number;
   lastUpdated: number;
   createdAt: number;
+  transferredAt: number;
   status: number;
   notes: number;
   campaignId: number;
@@ -310,6 +311,7 @@ function resolveLeadColumns(headers: string[]): LeadColumnMap {
     followUp: findHeaderIndex(headers, ['followUp']),
     lastUpdated: findHeaderIndex(headers, ['lastUpdated']),
     createdAt: findHeaderIndex(headers, ['createdAt']),
+    transferredAt: findHeaderIndex(headers, ['transferredAt']),
     status: findHeaderIndex(headers, ['status']),
     notes: findHeaderIndex(headers, ['notes']),
     campaignId: findHeaderIndex(headers, CAMPAIGN_ID_HEADERS),
@@ -520,6 +522,7 @@ function mapRowToLead(
     followUp: getCell(row, columns.followUp),
     lastUpdated: getCell(row, columns.lastUpdated),
     createdAt: getCell(row, columns.createdAt),
+    transferredAt: getCell(row, columns.transferredAt),
     status: getCell(row, columns.status),
     notes: getCell(row, columns.notes),
     campaignId: getCell(row, columns.campaignId) || selectedCampaign.id,
@@ -942,6 +945,23 @@ export function createSheetsStore(dependencies: SheetsStoreDependencies = {}) {
       }
     }
 
+    const isTransfer = Boolean(
+      targetVolunteerEmail && targetVolunteerEmail !== currentAssignee
+    );
+    if (isTransfer && columns.transferredAt < 0) {
+      columns.transferredAt = headers.length;
+      await updateSheetValuesBatch(
+        'data',
+        [
+          {
+            range: `${tabName}!${columnLabel(headers.length + 1)}1`,
+            values: [['transferredAt']]
+          }
+        ],
+        operation
+      );
+      headers.push('transferredAt');
+    }
     const targetRowNumber = target.rowNumber;
     const timestamp = now().toISOString();
     const updatesByColumn = new Map<number, string>();
@@ -950,6 +970,7 @@ export function createSheetsStore(dependencies: SheetsStoreDependencies = {}) {
         updatesByColumn.set(columnIndex, value);
       }
     };
+    if (isTransfer) setUpdate(columns.transferredAt, timestamp);
     setUpdate(columns.name, payload.name);
     setUpdate(columns.mobile, payload.mobile);
     setUpdate(columns.status, payload.status);
@@ -999,7 +1020,39 @@ export function createSheetsStore(dependencies: SheetsStoreDependencies = {}) {
 
     return UpdateLeadResponseSchema.parse({
       success: true,
-      lead: { id: payload.id, lastUpdated: timestamp }
+      lead: {
+        id: payload.id,
+        lastUpdated: timestamp,
+        ...(isTransfer ? { transferredAt: timestamp } : {})
+      },
+      ...(isTransfer
+        ? {
+            transfer: {
+              from: currentAssignee,
+              to: targetVolunteerEmail!,
+              fromName:
+                snapshot.volunteers.find(
+                  (v) => normalizeEmail(v.email) === currentAssignee
+                )?.name ||
+                currentAssignee ||
+                'Unassigned',
+              toName:
+                snapshot.volunteers.find(
+                  (v) => normalizeEmail(v.email) === targetVolunteerEmail
+                )?.name || targetVolunteerEmail!,
+              campaignName: selectedCampaign.name,
+              lead: mapRowToLead(
+                Array.from(
+                  { length: headers.length },
+                  (_, index) =>
+                    updatesByColumn.get(index) ?? target.values[index] ?? ''
+                ),
+                columns,
+                selectedCampaign
+              )
+            }
+          }
+        : {})
     });
   }
 

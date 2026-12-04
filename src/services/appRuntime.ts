@@ -1,3 +1,4 @@
+import { type TransferLeadsRequest } from '../../shared/contracts/appContracts';
 import { authService } from './authService';
 import { leadService } from './leadService';
 import { courseService } from './courseService';
@@ -37,6 +38,9 @@ export const appRuntime = {
   },
   async importLeads(payload: ImportLeadsRequest) {
     return leadService.importLeads(payload);
+  },
+  async transferLeads(payload: TransferLeadsRequest) {
+    return leadService.transferLeads(payload);
   },
   async updateLead(payload: UpdateLeadRequest) {
     return leadService.updateLead(payload);

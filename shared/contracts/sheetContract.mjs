@@ -23,7 +23,8 @@ const leadHeaders = Object.freeze([
   'wishlistPrograms',
   'donePrograms',
   'mobile',
-  'createdAt'
+  'createdAt',
+  'transferredAt'
 ]);
 
 export const SHEET_HEADERS = Object.freeze({

@@ -1,3 +1,4 @@
+import { createFilterPreferenceMethods } from './filterPreferences';
 import { createTableViewMethods } from './tableView';
 import { createSortingMethods } from './sorting';
 import { createSevaWorkspaceInitialState } from './state';
@@ -146,6 +147,7 @@ export function sevaWorkspace(): SevaWorkspaceContext {
     ...createProgramMethods(),
     ...createDateAndFilterMethods(),
     ...createSortingMethods(),
+    ...createFilterPreferenceMethods(),
     ...createTableViewMethods(),
     ...createUiMethods(),
     ...createRecordActionMethods(),

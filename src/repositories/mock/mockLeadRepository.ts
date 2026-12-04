@@ -1,3 +1,8 @@
+import {
+  TransferLeadsRequestSchema,
+  type TransferLeadsRequest,
+  type TransferLeadsResponse
+} from '../../../shared/contracts/appContracts';
 import type { LeadRepository } from '../contracts';
 import { withVolunteerTransferNote } from '../../../shared/leadTransfer.js';
 import { nanoid } from 'nanoid';
@@ -164,6 +169,28 @@ export class MockLeadRepository implements LeadRepository {
     });
   }
 
+  async transferLeads(
+    payload: TransferLeadsRequest
+  ): Promise<TransferLeadsResponse> {
+    const parsed = TransferLeadsRequestSchema.parse(payload);
+    const results: TransferLeadsResponse['results'] = [];
+    for (const record of parsed.records) {
+      try {
+        const result = await this.updateLead({
+          ...record,
+          assignedVolunteerEmail: parsed.assignedVolunteerEmail
+        });
+        results.push({ id: record.id, success: true, lead: result.lead });
+      } catch {
+        results.push({
+          id: record.id,
+          success: false,
+          error: 'Unable to transfer record.'
+        });
+      }
+    }
+    return { success: true, results };
+  }
   async updateLead(payload: UpdateLeadRequest): Promise<UpdateLeadResponse> {
     const parsed = UpdateLeadRequestSchema.parse(payload);
     const index = this.leads.findIndex(
@@ -202,6 +229,9 @@ export class MockLeadRepository implements LeadRepository {
     this.leads[index] = {
       ...this.leads[index],
       ...parsed,
+      ...(targetVolunteerEmail && targetVolunteerEmail !== currentAssignee
+        ? { transferredAt: new Date().toISOString() }
+        : {}),
       notes: withVolunteerTransferNote(
         parsed.notes ?? this.leads[index].notes,
         currentAssignee,
@@ -216,6 +246,7 @@ export class MockLeadRepository implements LeadRepository {
       success: true,
       lead: {
         id: parsed.id,
+        transferredAt: this.leads[index].transferredAt,
         lastUpdated: new Date().toISOString()
       }
     });

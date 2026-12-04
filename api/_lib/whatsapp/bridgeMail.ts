@@ -1,3 +1,4 @@
+import { compactLeadDetails } from '../../../shared/leadEmail.js';
 import nodemailer from 'nodemailer';
 import { parseLidRegistration } from '../../../shared/whatsapp/whatsappRegistration.js';
 import { getVolunteerMailEnv } from '../config/env.js';
@@ -8,6 +9,20 @@ import {
 } from './bridgeStore.js';
 
 export function buildVolunteerEmail(receipt: BridgeReceipt) {
+  if (receipt.adminNotification)
+    return {
+      subject: 'AOLF Connect: unidentified WhatsApp sender',
+      text: [
+        receipt.reason || 'Sender could not be identified in AllowedUsers.',
+        '',
+        'Original message:',
+        receipt.message.text,
+        '',
+        `Sender: ${receipt.message.senderLid || receipt.message.chatJid}`,
+        `Display name: ${receipt.message.senderName || '(not supplied)'}`,
+        'Ask the volunteer to send REGISTER followed by their AllowedUsers email address.'
+      ].join('\n')
+    };
   if (receipt.status === 'registered')
     return {
       subject: 'AOLF Connect: WhatsApp LID registered',
@@ -34,27 +49,24 @@ export function buildVolunteerEmail(receipt: BridgeReceipt) {
         subject: `AOLF Connect: lead ${receipt.action}`,
         text: 'Lead details are unavailable. Please check the saved lead in AOLF Connect.'
       };
-    const singleLine = (value: string) => value.replace(/\s+/gu, ' ').trim();
-    const fields = [
-      lead.name,
-      lead.mobile,
-      lead.course,
-      lead.leadQuality,
-      receipt.campaignName || ''
-    ].map(singleLine);
-    const notes = singleLine(lead.notes || '');
+    const details = compactLeadDetails({
+      name: lead.name,
+      mobile: lead.mobile,
+      program: lead.course,
+      quality: lead.leadQuality,
+      campaign: receipt.campaignName || '',
+      notes: lead.notes
+    });
     return {
-      subject: `Lead ${receipt.action === 'updated' ? 'updated' : 'saved'}: ${fields[0]}${fields[4] ? ` — ${fields[4]}` : ''}`,
-      text: [
-        fields.filter(Boolean).join(' | '),
-        ...(notes ? [`Notes: ${notes}`] : [])
-      ].join('\n')
+      subject: details,
+      text: `${details}\n\nLead ${receipt.action === 'updated' ? 'updated' : 'saved'} successfully.`
     };
   }
   return {
     subject: 'AOLF Connect: lead could not be saved',
     text: [
       'Your WhatsApp lead was not saved.',
+      receipt.reason || 'Please check the lead details and resend.',
       '',
       ...(lead
         ? [
@@ -84,7 +96,7 @@ export async function deliverBridgeEmail(id: string) {
   const receipt = await findBridgeReceipt(id);
   if (!receipt) return null;
   if (receipt.emailStatus !== 'pending') return receipt.emailStatus;
-  if (!receipt.volunteerEmail || receipt.status === 'ignored')
+  if (!receipt.volunteerEmail && !receipt.adminNotification)
     return 'not_required' as const;
   const env = getVolunteerMailEnv();
   const transporter = nodemailer.createTransport({
@@ -99,7 +111,9 @@ export async function deliverBridgeEmail(id: string) {
   try {
     const result = await transporter.sendMail({
       from: { name: 'AOLF Connect', address: env.GMAIL_USER },
-      to: receipt.volunteerEmail,
+      to: receipt.adminNotification
+        ? 'aolnagawara@gmail.com'
+        : receipt.volunteerEmail,
       messageId: `<aolf-whatsapp-${receipt.id}@gmail.com>`,
       ...buildVolunteerEmail(receipt)
     });

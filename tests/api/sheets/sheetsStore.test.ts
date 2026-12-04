@@ -476,7 +476,9 @@ describe('Sheets store campaign and access scoping', () => {
       'member-next'
     ]);
     expect(fixture.updateSheetValuesBatch).toHaveBeenCalledOnce();
-    const updates = fixture.updateSheetValuesBatch.mock.calls[0][1];
+    const updates = fixture.updateSheetValuesBatch.mock.calls.flatMap(
+      (call) => call[1]
+    );
     expect(updates).toEqual([
       { range: 'Members!J2', values: [[USER.email]] },
       {
@@ -693,6 +695,107 @@ describe('Sheets store campaign and access scoping', () => {
     expect(fixture.deleteSheetRow).toHaveBeenCalled();
   });
 
+  it('preserves creation date, stores transfer time and emits notification details only after a successful sheet write', async () => {
+    const headers = [...LEAD_HEADERS, 'createdAt'];
+    const fixture = createFixture(
+      [
+        [
+          'transfer-id',
+          'Lead',
+          'Hot',
+          '',
+          '',
+          'Response',
+          'Original',
+          CAMPAIGN_A,
+          'Leads',
+          USER.email,
+          'HP',
+          '',
+          '2026-01-01'
+        ]
+      ],
+      headers
+    );
+    const result = await fixture.store.updateLeadForAuthorizedUser(USER, {
+      id: 'transfer-id',
+      campaignId: CAMPAIGN_A,
+      campaignType: 'Leads',
+      assignedVolunteerEmail: OTHER_VOLUNTEER_EMAIL
+    });
+    expect(result).toMatchObject({
+      allowed: true,
+      value: {
+        lead: { transferredAt: '2026-08-05T12:00:00.000Z' },
+        transfer: {
+          from: USER.email,
+          to: OTHER_VOLUNTEER_EMAIL,
+          lead: {
+            createdAt: '2026-01-01',
+            transferredAt: '2026-08-05T12:00:00.000Z'
+          }
+        }
+      }
+    });
+    const writes = fixture.updateSheetValuesBatch.mock.calls.flatMap(
+      (call) => call[1]
+    );
+    expect(writes).toContainEqual({
+      range: 'Leads!N1',
+      values: [['transferredAt']]
+    });
+    expect(writes).toContainEqual({
+      range: 'Leads!N2',
+      values: [['2026-08-05T12:00:00.000Z']]
+    });
+    expect(writes.some((update) => update.range === 'Leads!M2')).toBe(false);
+    expect(fixture.deleteSheetRow).not.toHaveBeenCalled();
+    expect(fixture.appendSheetRow).not.toHaveBeenCalled();
+    fixture.updateSheetValuesBatch.mockRejectedValueOnce(
+      new Error('write failed')
+    );
+    await expect(
+      fixture.store.updateLeadForAuthorizedUser(USER, {
+        id: 'transfer-id',
+        campaignId: CAMPAIGN_A,
+        campaignType: 'Leads',
+        assignedVolunteerEmail: OTHER_VOLUNTEER_EMAIL
+      })
+    ).rejects.toThrow('write failed');
+  });
+  it('does not refresh transfer time or notify when the assignee is unchanged', async () => {
+    const fixture = createFixture([
+      [
+        'same-id',
+        'Lead',
+        'Hot',
+        '',
+        '',
+        'Response',
+        '',
+        CAMPAIGN_A,
+        'Leads',
+        USER.email,
+        'HP',
+        ''
+      ]
+    ]);
+    const result = await fixture.store.updateLeadForAuthorizedUser(USER, {
+      id: 'same-id',
+      campaignId: CAMPAIGN_A,
+      campaignType: 'Leads',
+      assignedVolunteerEmail: USER.email
+    });
+    expect(result.allowed && result.value.transfer).toBeUndefined();
+    expect(
+      fixture.updateSheetValuesBatch.mock.calls
+        .flatMap((call) => call[1])
+        .some((update) =>
+          update.values.some((row) => row.includes('transferredAt'))
+        )
+    ).toBe(false);
+  });
+
   it('reassigns a stable-id record without using the destination as an access check', async () => {
     const fixture = createFixture([
       [
@@ -716,7 +819,9 @@ describe('Sheets store campaign and access scoping', () => {
       assignedVolunteerEmail: OTHER_VOLUNTEER_EMAIL
     });
 
-    const updates = fixture.updateSheetValuesBatch.mock.calls[0][1];
+    const updates = fixture.updateSheetValuesBatch.mock.calls.flatMap(
+      (call) => call[1]
+    );
     expect(updates).toContainEqual({
       range: 'Leads!J2',
       values: [[OTHER_VOLUNTEER_EMAIL]]
@@ -764,7 +869,9 @@ describe('Sheets store campaign and access scoping', () => {
     });
 
     expect(result.allowed).toBe(true);
-    const updates = fixture.updateSheetValuesBatch.mock.calls[0][1];
+    const updates = fixture.updateSheetValuesBatch.mock.calls.flatMap(
+      (call) => call[1]
+    );
     expect(updates).toContainEqual({
       range: 'Leads!J2',
       values: [[USER.email]]
@@ -821,7 +928,9 @@ describe('Sheets store campaign and access scoping', () => {
       notes: 'Moved by stable id'
     });
     expect(fixture.updateSheetValuesBatch).toHaveBeenCalledOnce();
-    const updates = fixture.updateSheetValuesBatch.mock.calls[0][1];
+    const updates = fixture.updateSheetValuesBatch.mock.calls.flatMap(
+      (call) => call[1]
+    );
     expect(updates).toContainEqual({
       range: 'Leads!G2',
       values: [['Moved by stable id']]
@@ -931,7 +1040,9 @@ describe('Sheets store campaign and access scoping', () => {
       notes: 'Exact record only'
     });
 
-    const updates = fixture.updateSheetValuesBatch.mock.calls[0][1];
+    const updates = fixture.updateSheetValuesBatch.mock.calls.flatMap(
+      (call) => call[1]
+    );
     expect(updates).toContainEqual({
       range: 'Leads!H3',
       values: [['Exact record only']]
@@ -965,7 +1076,9 @@ describe('Sheets store campaign and access scoping', () => {
       campaignType: 'Leads',
       notes: 'Changed'
     });
-    const updates = fixture.updateSheetValuesBatch.mock.calls[0][1];
+    const updates = fixture.updateSheetValuesBatch.mock.calls.flatMap(
+      (call) => call[1]
+    );
     expect(updates.some((update) => update.range === 'Leads!M2')).toBe(false);
   });
 

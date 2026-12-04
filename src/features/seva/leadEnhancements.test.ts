@@ -11,7 +11,9 @@ function environment(pathname = '/seva') {
   const memory = new Map<string, string>();
   const replaceState = vi.fn();
   const createLead = vi.fn((payload) => repository.createLead(payload));
-  const writeText = vi.fn(async (_text: string) => {});
+  const writeText = vi.fn(async (text: string) => {
+    void text;
+  });
   vi.stubGlobal('navigator', { clipboard: { writeText } });
   vi.stubGlobal('window', {
     location: { pathname, href: 'http://localhost' + pathname },
@@ -128,6 +130,51 @@ describe('lead sorting and shared add form', () => {
     ]);
   });
 
+  it('uses creation order by default and reorders a newly transferred lead without changing its creation date', () => {
+    const { app } = environment();
+    app.leads = [
+      app.normalizeLead({ id: 'old', name: 'Z', createdAt: '2026-01-01' }),
+      app.normalizeLead({ id: 'new', name: 'A', createdAt: '2026-12-01' })
+    ];
+    expect(app.leadSort).toBe('added-desc');
+    expect(app.filteredLeads().map((lead: Lead) => lead.id)).toEqual([
+      'new',
+      'old'
+    ]);
+    app.leads[0].transferredAt = '2026-12-04';
+    expect(app.filteredLeads().map((lead: Lead) => lead.id)).toEqual([
+      'old',
+      'new'
+    ]);
+    expect(app.leads[0].createdAt).toBe('2026-01-01');
+    app.leadSort = 'name-asc';
+    expect(app.filteredLeads().map((lead: Lead) => lead.id)).toEqual([
+      'new',
+      'old'
+    ]);
+  });
+
+  it('defaults new lead forms to HP and Hot, permits changes, and leaves member defaults unchanged', async () => {
+    const { app } = environment('/seva/add-lead');
+    expect(app.createRecordDraft).toMatchObject({
+      quality: 'Hot',
+      wishlistPrograms: ['HP']
+    });
+    app.openCreateRecord('Leads');
+    app.createRecordDraft.quality = 'Warm';
+    app.createRecordDraft.wishlistPrograms = ['DSN'];
+    app.openCreateRecord('Leads');
+    expect(app.createRecordDraft).toMatchObject({
+      quality: 'Hot',
+      wishlistPrograms: ['HP']
+    });
+    app.openCreateRecord('Members');
+    expect(app.createRecordDraft).toMatchObject({
+      quality: 'Engagement',
+      wishlistPrograms: []
+    });
+  });
+
   it('remembers sort per volunteer and does not switch order if pending saves fail', async () => {
     const { app } = environment();
     app.flushPendingSaves = vi.fn(async () => true);
@@ -168,7 +215,7 @@ describe('lead sorting and shared add form', () => {
     app.createRecordDraft.mobile = '9000000011';
     app.createRecordDraft.notes = 'Call tomorrow';
     app.openProgramEditor();
-    app.toggleProgramSelection('wishlist', 'HP');
+    expect(app.isProgramSelected('wishlist', 'HP')).toBe(true);
     app.toggleProgramSelection('wishlist', 'DSN');
     app.applyProgramEditor();
     app.openOptionSheet('quality');
@@ -201,8 +248,8 @@ describe('lead sorting and shared add form', () => {
     await app.saveCreatedRecord();
     expect(app.authError).toBe('');
     const copiedText = writeText.mock.calls[0][0];
-    expect(copiedText).not.toContain('Course:');
-    expect(copiedText).not.toContain('Quality:');
+    expect(copiedText).toContain('Course: HP');
+    expect(copiedText).toContain('Quality: Hot');
     expect(app.actionMessage).toBe(
       'Lead added successfully. Clipboard access was blocked.'
     );

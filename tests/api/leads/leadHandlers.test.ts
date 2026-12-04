@@ -5,18 +5,19 @@ import type {
   ApiResponse
 } from '../../../api/_lib/http/responses.js';
 
-const { mockReadSessionUser, mockStore, mockLoadImportSheetRows } = vi.hoisted(
-  () => ({
+const { mockReadSessionUser, mockStore, mockLoadImportSheetRows, mockNotify } =
+  vi.hoisted(() => ({
     mockReadSessionUser: vi.fn(),
+    mockNotify: vi.fn(),
     mockLoadImportSheetRows: vi.fn(),
     mockStore: {
+      isUserAllowed: vi.fn(),
       createLeadForAuthorizedUser: vi.fn(),
       updateLeadForAuthorizedUser: vi.fn(),
       deleteLeadForAuthorizedUser: vi.fn(),
       importLeadsForAuthorizedUser: vi.fn()
     }
-  })
-);
+  }));
 
 vi.mock('../../../api/_lib/auth/session.js', () => ({
   readSessionUser: mockReadSessionUser
@@ -31,6 +32,9 @@ vi.mock('../../../api/_lib/leads/importSheet.js', () => ({
 }));
 
 import { DUPLICATE_LEAD_MOBILE_MESSAGE } from '../../../shared/contracts/appContracts.js';
+vi.mock('../../../api/_lib/leads/transferMail.js', () => ({
+  notifyTransferSummaries: mockNotify
+}));
 import leadHandler from '../../../api/leads/index.js';
 import {
   LeadImportError,
@@ -63,11 +67,97 @@ function createResponse() {
 describe('lead API error classification', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockNotify.mockResolvedValue(true);
+    mockStore.isUserAllowed.mockResolvedValue(true);
     mockReadSessionUser.mockResolvedValue({
       id: 'user-1',
       email: 'volunteer@example.com'
     });
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+
+  it('sends one batch of transfer events after saving, excludes failed records, and preserves success on SMTP failure', async () => {
+    const event = {
+      from: 'source@example.com',
+      to: 'dest@example.com',
+      fromName: 'Source',
+      toName: 'Dest',
+      campaignName: 'December',
+      lead: { id: 'one' }
+    };
+    mockStore.updateLeadForAuthorizedUser
+      .mockResolvedValueOnce({
+        allowed: true,
+        value: {
+          success: true,
+          lead: { id: 'one', lastUpdated: 'now' },
+          transfer: event
+        }
+      })
+      .mockRejectedValueOnce(new Error('write failed'));
+    mockNotify.mockResolvedValueOnce(false);
+    const { response, state } = createResponse();
+    await leadHandler(
+      {
+        method: 'POST',
+        headers: {},
+        query: { action: 'transfer' },
+        body: {
+          assignedVolunteerEmail: 'dest@example.com',
+          records: [
+            {
+              id: 'one',
+              campaignId: 'cmpLeads01AbcDefGhIJk',
+              campaignType: 'Leads'
+            },
+            {
+              id: 'two',
+              campaignId: 'cmpLeads01AbcDefGhIJk',
+              campaignType: 'Leads'
+            }
+          ]
+        }
+      },
+      response
+    );
+    expect(mockNotify).toHaveBeenCalledExactlyOnceWith([event]);
+    expect(state).toMatchObject({
+      statusCode: 200,
+      body: {
+        success: true,
+        results: [
+          { id: 'one', success: true },
+          { id: 'two', success: false }
+        ],
+        notificationWarning: expect.stringContaining('3 attempts')
+      }
+    });
+    expect(mockStore.updateLeadForAuthorizedUser).toHaveBeenCalledTimes(2);
+  });
+  it('rejects unauthorized bulk transfers before any mutation or notification', async () => {
+    mockStore.isUserAllowed.mockResolvedValueOnce(false);
+    const { response, state } = createResponse();
+    await leadHandler(
+      {
+        method: 'POST',
+        headers: {},
+        query: { action: 'transfer' },
+        body: {
+          assignedVolunteerEmail: 'dest@example.com',
+          records: [
+            {
+              id: 'one',
+              campaignId: 'cmpLeads01AbcDefGhIJk',
+              campaignType: 'Leads'
+            }
+          ]
+        }
+      },
+      response
+    );
+    expect(state.statusCode).toBe(403);
+    expect(mockStore.updateLeadForAuthorizedUser).not.toHaveBeenCalled();
+    expect(mockNotify).not.toHaveBeenCalled();
   });
 
   it('keeps schema failures as create validation errors', async () => {
@@ -177,6 +267,8 @@ describe('lead API error classification', () => {
 describe('lead import API', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockNotify.mockResolvedValue(true);
+    mockStore.isUserAllowed.mockResolvedValue(true);
     mockReadSessionUser.mockResolvedValue({
       id: 'user-1',
       email: 'volunteer@example.com'

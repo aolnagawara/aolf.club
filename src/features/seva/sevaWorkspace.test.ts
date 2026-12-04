@@ -1153,11 +1153,15 @@ describe('Seva workspace selection and bulk actions', () => {
   });
 
   it('lists allowed volunteers and removes records reassigned away from the current user', async () => {
-    const updateLead = vi.fn(async (payload) => ({
+    const transferLeads = vi.fn(async (payload) => ({
       success: true as const,
-      lead: { id: payload.id, lastUpdated: 'reassigned' }
+      results: payload.records.map((record: { id: string }) => ({
+        id: record.id,
+        success: true,
+        lead: { id: record.id, lastUpdated: 'reassigned' }
+      }))
     }));
-    vi.stubGlobal('window', { appRuntime: { updateLead } });
+    vi.stubGlobal('window', { appRuntime: { transferLeads } });
     const app = sevaWorkspace();
     const campaign = {
       id: 'cmpLeads01AbcDefGhIJk',
@@ -1197,9 +1201,9 @@ describe('Seva workspace selection and bulk actions', () => {
     ]);
     await app.applyOptionSelection('another.volunteer@example.com');
 
-    expect(updateLead).toHaveBeenCalledWith(
+    expect(transferLeads).toHaveBeenCalledWith(
       expect.objectContaining({
-        id: lead.id,
+        records: [expect.objectContaining({ id: lead.id })],
         assignedVolunteerEmail: 'another.volunteer@example.com'
       })
     );
@@ -1208,11 +1212,15 @@ describe('Seva workspace selection and bulk actions', () => {
   });
 
   it('lists every allowed volunteer except the volunteer whose leads are open', async () => {
-    const updateLead = vi.fn(async (payload) => ({
+    const transferLeads = vi.fn(async (payload) => ({
       success: true as const,
-      lead: { id: payload.id, lastUpdated: 'reassigned' }
+      results: payload.records.map((record: { id: string }) => ({
+        id: record.id,
+        success: true,
+        lead: { id: record.id, lastUpdated: 'reassigned' }
+      }))
     }));
-    vi.stubGlobal('window', { appRuntime: { updateLead } });
+    vi.stubGlobal('window', { appRuntime: { transferLeads } });
     const app = sevaWorkspace();
     const campaign = {
       id: 'cmpLeads01AbcDefGhIJk',
@@ -1278,10 +1286,7 @@ describe('Seva workspace selection and bulk actions', () => {
             name: 'Another Volunteer'
           }
         ],
-        allowedUsers: [
-          'volunteer@example.com',
-          'another.volunteer@example.com'
-        ]
+        allowedUsers: ['volunteer@example.com', 'another.volunteer@example.com']
       },
       leads: []
     }));
@@ -1789,7 +1794,9 @@ describe('Seva workspace program editor', () => {
   it('places the month short form next to the target course in All', () => {
     const app = sevaWorkspace();
     const campaignId = 'cmpLeads01AbcDefGhIJk';
-    app.campaigns = [{ id: campaignId, name: 'July Leads Campaign', type: 'Leads' }];
+    app.campaigns = [
+      { id: campaignId, name: 'July Leads Campaign', type: 'Leads' }
+    ];
     app.appConfig.showDonePrograms = true;
     const lead = createLead(app, campaignId);
     app.selectedCampaignId = 'all';

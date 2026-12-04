@@ -1,3 +1,9 @@
+import {
+  TransferLeadsRequestSchema,
+  type UpdateLeadResponse,
+  type TransferLeadsResponse
+} from '../../shared/contracts/appContracts.js';
+import { notifyTransferSummaries } from '../_lib/leads/transferMail.js';
 import type { ApiRequest, ApiResponse } from '../_lib/http/responses.js';
 import { sendApiError } from '../_lib/http/errors.js';
 import { firstQueryValue, methodNotAllowed } from '../_lib/http/request.js';
@@ -24,6 +30,22 @@ function requestBody(req: ApiRequest): Record<string, unknown> {
 }
 
 function contextFor(req: ApiRequest, action: string) {
+  if (action === 'transfer') {
+    return {
+      route: 'POST /api/leads?action=transfer',
+      action: 'transfer_leads',
+      startedAt: Date.now(),
+      messages: {
+        validation:
+          'Invalid transfer details. Select up to 100 records and a volunteer.',
+        timeout: 'Unable to finish the transfer. Refresh before retrying.',
+        upstream: 'Unable to finish the transfer. Refresh before retrying.',
+        upstreamPermission:
+          'Unable to transfer records. Please contact an admin.',
+        internal: 'Unable to transfer records.'
+      }
+    };
+  }
   if (action === 'import') {
     return {
       route: 'POST /api/leads?action=import',
@@ -184,16 +206,23 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   const id = firstQueryValue(req, 'id').trim();
   const isAssign = action === 'assign';
   const isImport = action === 'import';
+  const isTransfer = action === 'transfer';
   const isMutate = req.method === 'PUT' || req.method === 'DELETE';
   const context = contextFor(req, action);
 
-  if ((isAssign || isImport) && req.method !== 'POST') {
+  if ((isAssign || isImport || isTransfer) && req.method !== 'POST') {
     return methodNotAllowed(res, context, 'POST');
   }
-  if (!isAssign && !isImport && isMutate && !id) {
+  if (!isAssign && !isImport && !isTransfer && isMutate && !id) {
     return methodNotAllowed(res, context, 'POST, PUT, DELETE');
   }
-  if (!isAssign && !isImport && !isMutate && req.method !== 'POST') {
+  if (
+    !isAssign &&
+    !isImport &&
+    !isTransfer &&
+    !isMutate &&
+    req.method !== 'POST'
+  ) {
     return methodNotAllowed(res, context, 'POST, PUT, DELETE');
   }
 
@@ -231,6 +260,53 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       return res.status(200).json(result.value);
     }
 
+    if (isTransfer) {
+      const payload = TransferLeadsRequestSchema.parse(req.body);
+      // Authorize before attempting any mutation, including partial batches.
+      if (!(await store.isUserAllowed(user)))
+        return res.status(403).json({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Authorization denied.' }
+        });
+      const results: TransferLeadsResponse['results'] = [];
+      const transfers: NonNullable<UpdateLeadResponse['transfer']>[] = [];
+      const transferDeadline = Date.now() + 55_000;
+      for (const record of payload.records) {
+        try {
+          if (Date.now() > transferDeadline)
+            throw new Error('Transfer time limit reached.');
+          const result = await store.updateLeadForAuthorizedUser(user, {
+            ...record,
+            assignedVolunteerEmail: payload.assignedVolunteerEmail
+          });
+          if (!result.allowed) throw new Error('Authorization denied.');
+          results.push({
+            id: record.id,
+            success: true,
+            lead: result.value.lead
+          });
+          if (result.value.transfer) transfers.push(result.value.transfer);
+        } catch {
+          results.push({
+            id: record.id,
+            success: false,
+            error: 'Unable to transfer this record. Please refresh and retry.'
+          });
+        }
+      }
+      const notified = await notifyTransferSummaries(transfers);
+      return res.status(200).json({
+        success: true,
+        results,
+        ...(!notified
+          ? {
+              notificationWarning:
+                'Transfers saved, but some notification emails failed after 3 attempts.'
+            }
+          : {})
+      });
+    }
+
     const result = isAssign
       ? await store.assignMembersForAuthorizedUser(user, req.body)
       : req.method === 'DELETE'
@@ -253,6 +329,21 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         retryable: false,
         category: 'authorization_denied'
       });
+    }
+    if (
+      req.method === 'PUT' &&
+      'transfer' in result.value &&
+      result.value.transfer
+    ) {
+      const notified = await notifyTransferSummaries([
+        result.value.transfer as NonNullable<UpdateLeadResponse['transfer']>
+      ]);
+      if (!notified)
+        return res.status(200).json({
+          ...result.value,
+          notificationWarning:
+            'Transfer saved, but some notification emails failed after 3 attempts.'
+        });
     }
     return res.status(isAssign || isMutate ? 200 : 201).json(result.value);
   } catch (error) {

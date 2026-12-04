@@ -91,6 +91,7 @@ export const LeadSchema = z.object({
   followUp: z.string().default('Follow-up'),
   lastUpdated: z.string().default('Just now'),
   createdAt: z.string().optional(),
+  transferredAt: z.string().optional(),
   status: z.string().default('Response'),
   notes: z.string().default(''),
   campaignId: z.string().optional(),
@@ -157,9 +158,56 @@ export const UpdateLeadResponseSchema = z.object({
   success: z.literal(true),
   lead: z.object({
     id: z.string().min(1),
-    lastUpdated: z.string().min(1)
-  })
+    lastUpdated: z.string().min(1),
+    transferredAt: z.string().optional()
+  }),
+  transfer: z
+    .object({
+      from: z.string(),
+      to: z.email(),
+      fromName: z.string(),
+      toName: z.string(),
+      campaignName: z.string(),
+      lead: LeadSchema
+    })
+    .optional(),
+  notificationWarning: z.string().optional()
 });
+
+export const TransferLeadsRequestSchema = z
+  .object({
+    assignedVolunteerEmail: z.email(),
+    records: z
+      .array(
+        UpdateLeadRequestSchema.pick({
+          id: true,
+          campaignId: true,
+          campaignType: true
+        })
+      )
+      .min(1)
+      .max(100)
+  })
+  .refine(
+    (value) =>
+      new Set(value.records.map((record) => record.id)).size ===
+      value.records.length,
+    'Duplicate lead IDs.'
+  );
+export const TransferLeadsResponseSchema = z.object({
+  success: z.literal(true),
+  results: z.array(
+    z.object({
+      id: z.string(),
+      success: z.boolean(),
+      lead: UpdateLeadResponseSchema.shape.lead.optional(),
+      error: z.string().optional()
+    })
+  ),
+  notificationWarning: z.string().optional()
+});
+export type TransferLeadsRequest = z.infer<typeof TransferLeadsRequestSchema>;
+export type TransferLeadsResponse = z.infer<typeof TransferLeadsResponseSchema>;
 
 export const CreateLeadRequestSchema = z.object({
   name: z.string().trim().min(1),

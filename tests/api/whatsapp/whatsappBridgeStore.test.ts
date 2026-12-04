@@ -191,7 +191,7 @@ describe('durable lead and message receipt commit', () => {
     }
   );
 
-  it('ignores unknown senders without any email', async () => {
+  it('alerts the admin about unknown senders without saving a lead', async () => {
     const result = await ingestBridgeMessage(
       bridgeMessage({
         senderPhone: '919111111111',
@@ -199,7 +199,8 @@ describe('durable lead and message receipt commit', () => {
       })
     );
     expect(result.status).toBe('ignored');
-    expect(result.emailStatus).toBe('not_required');
+    expect(result.emailStatus).toBe('pending');
+    expect(result.adminNotification).toBe(true);
     expect(result.volunteerEmail).toBeUndefined();
     expect(tables.Leads).toHaveLength(1);
   });
@@ -329,7 +330,8 @@ describe('durable lead and message receipt commit', () => {
       })
     );
     expect(receipt.status).toBe('ignored');
-    expect(receipt.emailStatus).toBe('not_required');
+    expect(receipt.emailStatus).toBe('pending');
+    expect(receipt.adminNotification).toBe(true);
     expect(tables.AllowedUsers).toHaveLength(2);
     expect(update).not.toHaveBeenCalled();
     expect(tables.Leads).toHaveLength(1);
@@ -348,7 +350,8 @@ describe('durable lead and message receipt commit', () => {
         bridgeMessage({ text, chatJid: '123@lid' })
       );
       expect(receipt.status).toBe('ignored');
-      expect(receipt.emailStatus).toBe('not_required');
+      expect(receipt.emailStatus).toBe('pending');
+      expect(receipt.adminNotification).toBe(true);
       expect(update).not.toHaveBeenCalled();
       expect(tables.Leads).toHaveLength(1);
     }

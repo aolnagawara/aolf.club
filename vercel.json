@@ -62,6 +62,10 @@
     }
   ],
   "functions": {
+    "api/leads/index.ts": {
+      "maxDuration": 120,
+      "excludeFiles": "{integrations/**,.whatsapp-baileys/**,.whatsapp-baileys.lock/**,tests/**}"
+    },
     "api/whatsapp/webhook.ts": {
       "maxDuration": 120,
       "excludeFiles": "{integrations/**,.whatsapp-baileys/**,.whatsapp-baileys.lock/**,tests/**}"

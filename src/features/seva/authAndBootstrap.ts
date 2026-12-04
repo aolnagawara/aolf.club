@@ -69,6 +69,9 @@ function captureCampaignView(context: SevaWorkspaceContext) {
     leads: context.leads,
     filterOptions: context.filterOptions,
     selectedFilter: context.selectedFilter,
+    metricFilter: context.metricFilter,
+    programFilter: context.programFilter,
+    searchQuery: context.searchQuery,
     qualityOptions: context.qualityOptions,
     statusOptions: context.statusOptions,
     qualityMetaMap: context.qualityMetaMap,
@@ -368,6 +371,7 @@ export function createAuthAndBootstrapMethods() {
         return;
       }
 
+      this.saveLeadFilters();
       try {
         await window.appRuntime.signOut();
       } catch (error) {
@@ -638,6 +642,7 @@ export function createAuthAndBootstrapMethods() {
         return false;
       }
 
+      this.saveLeadFilters();
       const previousCampaignView = this.selectedCampaignId
         ? captureCampaignView(this)
         : null;
@@ -765,7 +770,7 @@ export function createAuthAndBootstrapMethods() {
         this.selectedFilter = this.filterOptions[0]
           ? this.filterOptions[0].id
           : 'all';
-        this.programFilter = '';
+        this.restoreLeadFilters();
         this.leads = (metadataOnly ? [] : response.leads || [])
           .map((lead: unknown) => this.normalizeLead(lead))
           .reverse();

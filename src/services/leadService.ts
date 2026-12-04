@@ -1,3 +1,4 @@
+import { type TransferLeadsRequest } from '../../shared/contracts/appContracts';
 import { env } from '../config/env';
 import type { LeadRepository } from '../repositories/contracts';
 import { HttpLeadRepository } from '../repositories/http/httpLeadRepository';
@@ -48,6 +49,9 @@ export const leadService = {
   },
   async importLeads(payload: ImportLeadsRequest) {
     return (await getRepository()).importLeads(payload);
+  },
+  async transferLeads(payload: TransferLeadsRequest) {
+    return (await getRepository()).transferLeads(payload);
   },
   async updateLead(payload: UpdateLeadRequest) {
     return (await getRepository()).updateLead(payload);

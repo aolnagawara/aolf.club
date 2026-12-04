@@ -1,3 +1,9 @@
+import {
+  TransferLeadsRequestSchema,
+  TransferLeadsResponseSchema,
+  type TransferLeadsRequest,
+  type TransferLeadsResponse
+} from '../../../shared/contracts/appContracts';
 import type { LeadRepository } from '../contracts';
 import {
   AssignMembersRequestSchema,
@@ -59,6 +65,18 @@ export class HttpLeadRepository implements LeadRepository {
     return AssignMembersResponseSchema.parse(response);
   }
 
+  async transferLeads(
+    payload: TransferLeadsRequest
+  ): Promise<TransferLeadsResponse> {
+    const parsed = TransferLeadsRequestSchema.parse(payload);
+    return TransferLeadsResponseSchema.parse(
+      await this.apiClient.post<unknown>(
+        '/api/leads?action=transfer',
+        parsed,
+        125_000
+      )
+    );
+  }
   async updateLead(payload: UpdateLeadRequest): Promise<UpdateLeadResponse> {
     const parsed = UpdateLeadRequestSchema.parse(payload);
     const response = await this.apiClient.put<unknown>(

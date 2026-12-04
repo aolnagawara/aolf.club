@@ -585,17 +585,32 @@ export function createRecordActionMethods() {
             'Save pending edits before reassigning these records.';
           return;
         }
-        const results = await runSequentialLeadRequests(records, (lead) => {
-          const campaign = campaignForRecord(this, lead);
-          if (!campaign) {
-            return Promise.reject(new Error('Campaign not found.'));
+        if (records.length > 100) {
+          this.authError = 'Select up to 100 records per transfer.';
+          return;
+        }
+        const response = await window.appRuntime.transferLeads({
+          assignedVolunteerEmail: normalizedEmail,
+          records: records.map((lead) => {
+            const campaign = campaignForRecord(this, lead)!;
+            return {
+              id: lead.id,
+              campaignId: campaign.id,
+              campaignType: campaign.type
+            };
+          })
+        });
+        const results = records.map((lead) => {
+          const result = response.results.find((item) => item.id === lead.id);
+          if (result?.success) {
+            if (result.lead?.transferredAt)
+              lead.transferredAt = result.lead.transferredAt;
+            return { status: 'fulfilled' as const, value: result };
           }
-          return window.appRuntime.updateLead({
-            id: lead.id,
-            campaignId: campaign.id,
-            campaignType: campaign.type,
-            assignedVolunteerEmail: normalizedEmail
-          });
+          return {
+            status: 'rejected' as const,
+            reason: new Error(result?.error || 'Transfer failed.')
+          };
         });
         const reassignedIds = new Set(
           records
@@ -638,6 +653,13 @@ export function createRecordActionMethods() {
             '.';
           this.clearSelection();
         }
+        if (response.notificationWarning)
+          this.authError = response.notificationWarning;
+      } catch (error) {
+        this.authError = toUserErrorMessage(
+          error,
+          'Unable to transfer records. Refresh before retrying.'
+        );
       } finally {
         this.isBulkActionPending = false;
       }
@@ -807,8 +829,8 @@ export function createRecordActionMethods() {
         name: '',
         mobile: '',
         notes: '',
-        quality: type === 'Members' ? 'Engagement' : 'Quality',
-        wishlistPrograms: [],
+        quality: type === 'Members' ? 'Engagement' : 'Hot',
+        wishlistPrograms: type === 'Members' ? [] : ['HP'],
         campaignId: this.getCreateCampaignId(type)
       };
       this.isFabOpen = false;

@@ -350,6 +350,7 @@ export function createLeadLifecycleMethods() {
         lastUpdated: String(lead.lastUpdated || 'Just now'),
         lastSavedAt: String(lead.lastUpdated || ''),
         createdAt: String(lead.createdAt || ''),
+        transferredAt: String(lead.transferredAt || ''),
         status: '',
         notes: String(lead.notes || ''),
         campaignId: String(lead.campaignId || this.selectedCampaignId),

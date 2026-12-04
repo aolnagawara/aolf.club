@@ -30,10 +30,14 @@ export function sortLeads(leads: Lead[], key: string): Lead[] {
       );
     else {
       const dateA = Date.parse(
-        field === 'added' ? a.createdAt || '' : (a.lastSavedAt ?? a.lastUpdated)
+        field === 'added'
+          ? a.transferredAt || a.createdAt || ''
+          : (a.lastSavedAt ?? a.lastUpdated)
       );
       const dateB = Date.parse(
-        field === 'added' ? b.createdAt || '' : (b.lastSavedAt ?? b.lastUpdated)
+        field === 'added'
+          ? b.transferredAt || b.createdAt || ''
+          : (b.lastSavedAt ?? b.lastUpdated)
       );
       if (!Number.isFinite(dateA) || !Number.isFinite(dateB)) {
         if (Number.isFinite(dateA)) return -1;

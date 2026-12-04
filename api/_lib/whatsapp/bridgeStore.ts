@@ -45,6 +45,7 @@ export type BridgeReceipt = {
   emailStatus: BridgeEmailStatus;
   message: BridgeMessage;
   volunteerEmail?: string;
+  adminNotification?: boolean;
   reason?: string;
   parsed?: ParsedLeadMessage;
   campaignName?: string;
@@ -220,7 +221,8 @@ export async function ingestBridgeMessage(
             ? 'registered'
             : 'rejected'
           : 'ignored',
-      emailStatus: matched.status === 'matched' ? 'pending' : 'not_required',
+      emailStatus: 'pending',
+      ...(matched.status === 'unmatched' ? { adminNotification: true } : {}),
       message: { ...message, text: message.text.slice(0, 12000) },
       processedAt: new Date().toISOString()
     };
@@ -249,7 +251,8 @@ export async function ingestBridgeMessage(
     id,
     payloadHash,
     status: prepared.status === 'ready' ? 'saved' : prepared.status,
-    emailStatus: prepared.status === 'ignored' ? 'not_required' : 'pending',
+    emailStatus: 'pending',
+    ...(prepared.status === 'ignored' ? { adminNotification: true } : {}),
     // Sheets cells are limited to 50,000 characters. Oversized input is rejected
     // above; retain a bounded excerpt for its error email, plus the original hash.
     message:
